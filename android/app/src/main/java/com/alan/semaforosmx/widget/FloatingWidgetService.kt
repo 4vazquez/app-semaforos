@@ -1065,9 +1065,10 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             val nickname = currentNickname()
             val chat = withContext(Dispatchers.IO) {
                 val repo = RepositoryProvider.lightMessages
-                val question = repo.ask(light.id, uid, nickname)
+                val question = runCatching { repo.ask(light.id, uid, nickname) }.getOrNull()
+                    ?: return@withContext null
                 repo.activeChat(light.id) ?: LightChat(question)
-            }
+            } ?: return@launch
             lightChat = chat
             chatOpen = true
             ticksSinceChatRefresh = 0

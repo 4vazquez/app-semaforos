@@ -720,16 +720,39 @@ class MainActivity : ComponentActivity() {
         )
 
         suspend fun refresh() {
-            val cityLights = withContext(Dispatchers.IO) {
-                RepositoryProvider.repository.lightsInCity("Monterrey")
-            }
-            val current = if (repoUserId != null) {
+            // Degradación con gracia: si Supabase falla (red, 401, etc.)
+            // la app no se cierra; se cae al semillero local del GeoJSON
+            // para que el mapa siga mostrando los semáforos.
+            val cityLights = try {
                 withContext(Dispatchers.IO) {
-                    RepositoryProvider.repository.contributionFor(
-                        repoUserId, InMemoryTimingRepository.currentMonth()
-                    )
+                    RepositoryProvider.repository.lightsInCity("Monterrey")
                 }
-            } else {
+            } catch (e: Exception) {
+                emptyList()
+            }.let { lights ->
+                if (lights.isEmpty() && RepositoryProvider.useSupabase) {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            com.alan.semaforosmx.data.GeoJsonLightsLoader.load(
+                                context.applicationContext
+                            )
+                        }.getOrDefault(emptyList())
+                    }
+                } else {
+                    lights
+                }
+            }
+            val current = try {
+                if (repoUserId != null) {
+                    withContext(Dispatchers.IO) {
+                        RepositoryProvider.repository.contributionFor(
+                            repoUserId, InMemoryTimingRepository.currentMonth()
+                        )
+                    }
+                } else {
+                    UserContribution("", InMemoryTimingRepository.currentMonth())
+                }
+            } catch (e: Exception) {
                 UserContribution("", InMemoryTimingRepository.currentMonth())
             }
             lights = cityLights
@@ -934,7 +957,9 @@ class MainActivity : ComponentActivity() {
                                             val nickname = AuthManager.cachedDisplayName()
                                                 ?.takeIf { it.isNotBlank() }
                                                 ?: LightChatRules.DEFAULT_NICKNAME
-                                            val question = repo.ask(light.id, uid, nickname)
+                                            val question = runCatching {
+                                                repo.ask(light.id, uid, nickname)
+                                            }.getOrNull() ?: return@withContext
                                             selectedChat = repo.activeChat(light.id)
                                                 ?: LightChat(question)
                                         }

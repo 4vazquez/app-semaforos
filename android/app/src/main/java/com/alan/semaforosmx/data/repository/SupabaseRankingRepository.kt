@@ -1,5 +1,6 @@
 package com.alan.semaforosmx.data.repository
 
+import android.util.Log
 import com.alan.semaforosmx.data.model.RankingEntry
 import com.alan.semaforosmx.data.model.RankingOptIn
 import com.squareup.moshi.Json
@@ -35,6 +36,15 @@ class SupabaseRankingRepository(
 
     private val api: RankingApi
 
+    /** Degradación con gracia: un error de red/backend nunca cierra la app. */
+    private suspend fun <T> safeCall(what: String, fallback: T, block: suspend () -> T): T =
+        try {
+            block()
+        } catch (e: Exception) {
+            Log.w(TAG, "Supabase falló en $what: ${e.message}", e)
+            fallback
+        }
+
     init {
         val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
         val client = OkHttpClient.Builder()
@@ -54,23 +64,32 @@ class SupabaseRankingRepository(
             .create(RankingApi::class.java)
     }
 
-    override suspend fun topWeek(limit: Int): List<RankingEntry> {
-        // La función usa la semana en curso por defecto (lunes,
-        // America/Monterrey) y ordena por semáforos distintos
-        // descendente, confianza descendente y primer aporte ascendente.
-        return api.topCollaboratorsWeek(RpcArgs(limit)).map { it.toDomain() }
-    }
+    override suspend fun topWeek(limit: Int): List<RankingEntry> =
+        safeCall("topWeek", emptyList()) {
+            // La función usa la semana en curso por defecto (lunes,
+            // America/Monterrey) y ordena por semáforos distintos
+            // descendente, confianza descendente y primer aporte ascendente.
+            api.topCollaboratorsWeek(RpcArgs(limit)).map { it.toDomain() }
+        }
 
-    override suspend fun optInFor(userId: String): RankingOptIn {
-        val row = api.userRankingPrefs("eq.$userId").firstOrNull() ?: return RankingOptIn()
-        return RankingOptIn(nickname = row.nickname, showInRanking = row.showInRanking)
-    }
+    override suspend fun optInFor(userId: String): RankingOptIn =
+        safeCall("optInFor", RankingOptIn()) {
+            val row = api.userRankingPrefs("eq.$userId").firstOrNull()
+                ?: return@safeCall RankingOptIn()
+            RankingOptIn(nickname = row.nickname, showInRanking = row.showInRanking)
+        }
 
     override suspend fun setOptIn(userId: String, nickname: String?, showInRanking: Boolean) {
         val clean = nickname?.trim()?.takeIf { it.isNotEmpty() }
         // Sin apodo no se puede activar la aparición (SPEC §6.10).
         val effectiveShow = showInRanking && clean != null
-        api.updateRankingPrefs("eq.$userId", UserPrefsRow(clean, effectiveShow))
+        safeCall("setOptIn", Unit) {
+            api.updateRankingPrefs("eq.$userId", UserPrefsRow(clean, effectiveShow))
+        }
+    }
+
+    companion object {
+        private const val TAG = "SupabaseRankingRepo"
     }
 
     /** Endpoints PostgREST. */

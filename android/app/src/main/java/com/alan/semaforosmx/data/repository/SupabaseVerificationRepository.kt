@@ -1,5 +1,6 @@
 package com.alan.semaforosmx.data.repository
 
+import android.util.Log
 import com.alan.semaforosmx.data.model.VerificationRequest
 import com.alan.semaforosmx.data.model.VerificationStatus
 import com.squareup.moshi.Json
@@ -45,6 +46,15 @@ class SupabaseVerificationRepository(
     private val api: VerificationApi
     private val storageApi: StorageApi
 
+    /** Degradación con gracia: un error de red/backend nunca cierra la app. */
+    private suspend fun <T> safeCall(what: String, fallback: T, block: suspend () -> T): T =
+        try {
+            block()
+        } catch (e: Exception) {
+            Log.w(TAG, "Supabase falló en $what: ${e.message}", e)
+            fallback
+        }
+
     init {
         val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
         val client = OkHttpClient.Builder()
@@ -72,7 +82,9 @@ class SupabaseVerificationRepository(
     }
 
     override suspend fun myRequests(userId: String): List<VerificationRequest> =
-        api.myRequests("eq.$userId").map { it.toDomain() }
+        safeCall("myRequests", emptyList()) {
+            api.myRequests("eq.$userId").map { it.toDomain() }
+        }
 
     override suspend fun submit(
         userId: String,
@@ -172,6 +184,7 @@ class SupabaseVerificationRepository(
     }
 
     companion object {
+        private const val TAG = "SupabaseVerificationRepo"
         const val BUCKET = "license-photos"
     }
 }

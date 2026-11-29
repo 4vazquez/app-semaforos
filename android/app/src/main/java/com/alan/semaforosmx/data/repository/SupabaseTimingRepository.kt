@@ -15,6 +15,7 @@ import com.alan.semaforosmx.data.model.TimingReport
 import com.alan.semaforosmx.data.model.TrafficLight
 import com.alan.semaforosmx.data.model.UserContribution
 import com.alan.semaforosmx.data.model.UserTrust
+import android.util.Log
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -61,6 +62,20 @@ class SupabaseTimingRepository(
 
     private val api: SupabaseApi
 
+    /**
+     * Degradación con gracia: si Supabase responde con error (sin red,
+     * 401/5xx, etc.) la app NO se cierra; se regresa un valor seguro y
+     * se registra el fallo. El crash de v1.1.16 (HttpException 401 sin
+     * capturar en el arranque) motivó este helper.
+     */
+    private suspend fun <T> safeCall(what: String, fallback: T, block: suspend () -> T): T =
+        try {
+            block()
+        } catch (e: Exception) {
+            Log.w(TAG, "Supabase falló en $what: ${e.message}", e)
+            fallback
+        }
+
     init {
         val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
         val client = OkHttpClient.Builder()
@@ -92,21 +107,25 @@ class SupabaseTimingRepository(
     }
 
     override suspend fun lightsInCity(city: String): List<TrafficLight> =
-        api.lightsByCity("eq.$city").map { it.toDomain() }
+        safeCall("lightsInCity", emptyList()) {
+            api.lightsByCity("eq.$city").map { it.toDomain() }
+        }
 
     override suspend fun addLight(light: TrafficLight): TrafficLight {
         val unverified = light.copy(status = LightStatus.UNVERIFIED)
-        api.insertLight(LightRow.fromDomain(unverified))
+        safeCall("addLight", Unit) { api.insertLight(LightRow.fromDomain(unverified)) }
         return unverified
     }
 
     override suspend fun canSubmitNewLight(userId: String): Boolean {
         // Cuenta los semáforos que este usuario agregó hoy. En v1 un
         // trigger de base de datos hace cumplir el tope aunque el cliente
-        // no lo respete.
+        // no lo respete. Si la consulta falla se permite el intento
+        // (el trigger del servidor sigue siendo la barrera real).
         val today = InMemoryTimingRepository.currentDay()
-        val added = api.lightsReportedBy("eq.$userId", "gte.$today")
-        return added.size < MapCorrection.MAX_NEW_LIGHTS_PER_DAY
+        return safeCall("canSubmitNewLight", true) {
+            api.lightsReportedBy("eq.$userId", "gte.$today").size < MapCorrection.MAX_NEW_LIGHTS_PER_DAY
+        }
     }
 
     override suspend fun reportNewLightAt(
@@ -178,50 +197,60 @@ class SupabaseTimingRepository(
         return NewLightOutcome(light, NewLightStatus.CREATED)
     }
 
-    override suspend fun reportRemoved(lightId: String, userId: String): RemovalOutcome {
-        val existing = api.removalReportsFor("eq.$lightId")
-        if (existing.any { it.userId == userId }) {
-            val count = existing.mapNotNull { it.userId }.distinct().size
-            return RemovalOutcome(count, alreadyReported = true, nowHidden = false)
+    override suspend fun reportRemoved(lightId: String, userId: String): RemovalOutcome =
+        safeCall("reportRemoved", RemovalOutcome(0, alreadyReported = false, nowHidden = false)) {
+            val existing = api.removalReportsFor("eq.$lightId")
+            if (existing.any { it.userId == userId }) {
+                val count = existing.mapNotNull { it.userId }.distinct().size
+                return@safeCall RemovalOutcome(count, alreadyReported = true, nowHidden = false)
+            }
+            api.insertRemovalReport(RemovalRow.fromDomain(RemovalReport(lightId = lightId, userId = userId)))
+            val count = (existing.mapNotNull { it.userId } + userId).distinct().size
+            // En v1 un trigger de base de datos pone status=REMOVED al llegar al
+            // umbral; aquí se reporta el conteo y el cliente lo interpreta.
+            RemovalOutcome(
+                distinctCount = count,
+                alreadyReported = false,
+                nowHidden = count >= MapCorrection.REPORTS_TO_REMOVE
+            )
         }
-        api.insertRemovalReport(RemovalRow.fromDomain(RemovalReport(lightId = lightId, userId = userId)))
-        val count = (existing.mapNotNull { it.userId } + userId).distinct().size
-        // En v1 un trigger de base de datos pone status=REMOVED al llegar al
-        // umbral; aquí se reporta el conteo y el cliente lo interpreta.
-        return RemovalOutcome(
-            distinctCount = count,
-            alreadyReported = false,
-            nowHidden = count >= MapCorrection.REPORTS_TO_REMOVE
-        )
-    }
 
     override suspend fun hasReportedRemoval(lightId: String, userId: String): Boolean =
-        api.removalReportsFor("eq.$lightId", "eq.$userId").isNotEmpty()
+        safeCall("hasReportedRemoval", false) {
+            api.removalReportsFor("eq.$lightId", "eq.$userId").isNotEmpty()
+        }
 
     override suspend fun removalCount(lightId: String): Int =
-        api.removalReportsFor("eq.$lightId").mapNotNull { it.userId }.distinct().size
+        safeCall("removalCount", 0) {
+            api.removalReportsFor("eq.$lightId").mapNotNull { it.userId }.distinct().size
+        }
 
     override suspend fun submitReport(report: TimingReport): Boolean {
         // El stub acepta siempre; en v1 la función de inserción de la base
         // de datos aplica el rechazo de saltos imposibles (ver SPEC.md §6.7).
-        api.insertReport(ReportRow.fromDomain(report))
-        return true
+        // Si la red falla se regresa false (el llamador muestra el aviso
+        // de reporte rechazado) en vez de cerrar la app.
+        return safeCall("submitReport", false) {
+            api.insertReport(ReportRow.fromDomain(report))
+            true
+        }
     }
 
     override suspend fun timingFor(
         lightId: String,
         hourSlot: Int,
         dayType: DayType
-    ): LightTiming? {
-        return api.timingFor("eq.$lightId", "eq.$hourSlot", "eq.${dayType.name}")
+    ): LightTiming? = safeCall("timingFor", null) {
+        api.timingFor("eq.$lightId", "eq.$hourSlot", "eq.${dayType.name}")
             .firstOrNull()?.toDomain()
     }
 
-    override suspend fun contributionFor(userId: String, month: String): UserContribution {
-        return api.contributionFor("eq.$userId", "eq.$month")
-            .firstOrNull()?.toDomain()
-            ?: UserContribution(userId, month)
-    }
+    override suspend fun contributionFor(userId: String, month: String): UserContribution =
+        safeCall("contributionFor", UserContribution(userId, month)) {
+            api.contributionFor("eq.$userId", "eq.$month")
+                .firstOrNull()?.toDomain()
+                ?: UserContribution(userId, month)
+        }
 
     override suspend fun recordContribution(
         userId: String,
@@ -235,15 +264,16 @@ class SupabaseTimingRepository(
         return contributionFor(userId, month)
     }
 
-    override suspend fun userTrust(userId: String): UserTrust {
-        return api.trustFor("eq.$userId").firstOrNull()?.toDomain()
-            ?: UserTrust(userId)
-    }
+    override suspend fun userTrust(userId: String): UserTrust =
+        safeCall("userTrust", UserTrust(userId)) {
+            api.trustFor("eq.$userId").firstOrNull()?.toDomain()
+                ?: UserTrust(userId)
+        }
 
     override suspend fun contributionHistory(
         userId: String,
         limit: Int
-    ): List<ContributionHistoryEntry> {
+    ): List<ContributionHistoryEntry> = safeCall("contributionHistory", emptyList()) {
         // Limitación del stub: ReportRow todavía no parsea el ISO 8601 de
         // `reported_at` (reportedAtMillis = 0 en v1), así que los syncs se
         // ordenan al final hasta que el parseo se implemente. Los agregados
@@ -279,9 +309,13 @@ class SupabaseTimingRepository(
                 )
             )
         }
-        return entries
+        entries
             .sortedByDescending { it.reportedAtMillis }
             .take(limit)
+    }
+
+    companion object {
+        private const val TAG = "SupabaseTimingRepo"
     }
 
     /** Endpoints PostgREST. */

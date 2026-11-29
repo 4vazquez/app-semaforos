@@ -1,5 +1,6 @@
 package com.alan.semaforosmx.data.repository
 
+import android.util.Log
 import com.alan.semaforosmx.data.model.AnswerOption
 import com.alan.semaforosmx.data.model.LightAnswer
 import com.alan.semaforosmx.data.model.LightChat
@@ -42,6 +43,15 @@ class SupabaseLightMessagesRepository(
 
     private val api: MessagesApi
 
+    /** Degradación con gracia: un error de red/backend nunca cierra la app. */
+    private suspend fun <T> safeCall(what: String, fallback: T, block: suspend () -> T): T =
+        try {
+            block()
+        } catch (e: Exception) {
+            Log.w(TAG, "Supabase falló en $what: ${e.message}", e)
+            fallback
+        }
+
     init {
         val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
         val client = OkHttpClient.Builder()
@@ -61,15 +71,16 @@ class SupabaseLightMessagesRepository(
             .create(MessagesApi::class.java)
     }
 
-    override suspend fun activeChat(lightId: String): LightChat? {
-        val nowIso = OffsetDateTime.now(java.time.ZoneOffset.UTC).toString()
-        val question = api.activeQuestion(
-            lightFilter = "eq.$lightId",
-            expiresFilter = "gt.$nowIso"
-        ).firstOrNull()?.toDomain() ?: return null
-        val answers = api.answersFor("eq.${question.id}").map { it.toDomain() }
-        return LightChat(question, answers)
-    }
+    override suspend fun activeChat(lightId: String): LightChat? =
+        safeCall("activeChat", null) {
+            val nowIso = OffsetDateTime.now(java.time.ZoneOffset.UTC).toString()
+            val question = api.activeQuestion(
+                lightFilter = "eq.$lightId",
+                expiresFilter = "gt.$nowIso"
+            ).firstOrNull()?.toDomain() ?: return@safeCall null
+            val answers = api.answersFor("eq.${question.id}").map { it.toDomain() }
+            LightChat(question, answers)
+        }
 
     override suspend fun ask(
         lightId: String,
@@ -94,7 +105,10 @@ class SupabaseLightMessagesRepository(
         questionId: String,
         userId: String?,
         option: AnswerOption
-    ): LightAnswer {
+    ): LightAnswer = safeCall(
+        "answer",
+        LightAnswer(questionId = questionId, answeredBy = userId, option = option)
+    ) {
         val row = AnswerRow(
             id = null,
             questionId = questionId,
@@ -104,7 +118,7 @@ class SupabaseLightMessagesRepository(
         )
         // Upsert sobre (question_id, answered_by): una respuesta por
         // usuario por pregunta; responder de nuevo la reemplaza.
-        return api.upsertAnswer(row).first().toDomain()
+        api.upsertAnswer(row).first().toDomain()
     }
 
     /** Endpoints PostgREST. */
@@ -176,6 +190,8 @@ class SupabaseLightMessagesRepository(
     }
 
     companion object {
+        private const val TAG = "SupabaseLightMessages"
+
         /** Parsea un timestamptz ISO 8601 de PostgREST a milisegundos. */
         fun parseIso(iso: String?): Long {
             if (iso.isNullOrBlank()) return 0L
