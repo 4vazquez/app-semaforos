@@ -1037,7 +1037,10 @@ class MainActivity : ComponentActivity() {
             ).minByOrNull {
                 it.distanceToMeters(location.latitude, location.longitude)
             } ?: return@withContext SyncResult.NoLight
-            val allowMock = com.alan.semaforosmx.data.PlusPrefs.isFakeGpsEnabled(this@MainActivity)
+            val allowMock = com.alan.semaforosmx.data.PlusPrefs.isFakeGpsEnabled(
+                this@MainActivity,
+                AuthManager.cachedUserRole() == UserRole.ADMIN
+            )
             val check = GpsVerification.check(
                 location, nearestLight.latitude, nearestLight.longitude,
                 bypassAntiAbuse = AuthManager.cachedUserRole() == UserRole.ADMIN,
@@ -1094,7 +1097,10 @@ class MainActivity : ComponentActivity() {
             showToast(R.string.no_gps_fix)
             return
         }
-        val allowMock = com.alan.semaforosmx.data.PlusPrefs.isFakeGpsEnabled(this)
+        val allowMock = com.alan.semaforosmx.data.PlusPrefs.isFakeGpsEnabled(
+            this,
+            AuthManager.cachedUserRole() == UserRole.ADMIN
+        )
         val check = GpsVerification.check(
             location, null, null,
             bypassAntiAbuse = AuthManager.cachedUserRole() == UserRole.ADMIN,

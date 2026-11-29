@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -118,10 +120,12 @@ fun TrafficLightMap(
         )
 
         // Botón «Mi ubicación» estilo Google Maps: abajo a la derecha del
-        // mapa, sobre el panel de botones y el menú inferior.
-        FloatingActionButton(
+        // mapa, sobre el panel de botones y el menú inferior. Es un FAB
+        // extendido con texto para que sea inconfundible (Alan, 2026-11-29:
+        // «tampoco veo el botón de ubicación gps»).
+        ExtendedFloatingActionButton(
             onClick = {
-                if (locating) return@FloatingActionButton
+                if (locating) return@ExtendedFloatingActionButton
                 if (!hasLocationPermission(context)) {
                     // Sin permiso: explicar, no pedir. MainActivity es
                     // quien pide los permisos al arrancar.
@@ -130,7 +134,7 @@ fun TrafficLightMap(
                         R.string.my_location_no_permission,
                         Toast.LENGTH_LONG
                     ).show()
-                    return@FloatingActionButton
+                    return@ExtendedFloatingActionButton
                 }
                 locating = true
                 scope.launch {
@@ -149,21 +153,23 @@ fun TrafficLightMap(
             },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(16.dp)
-        ) {
-            if (locating) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Filled.MyLocation,
-                    contentDescription = stringResource(R.string.my_location_button)
-                )
-            }
-        }
+                .padding(16.dp),
+            icon = {
+                if (locating) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.MyLocation,
+                        contentDescription = stringResource(R.string.my_location_button)
+                    )
+                }
+            },
+            text = { Text(stringResource(R.string.my_location_button)) }
+        )
     }
 }
 
@@ -365,6 +371,7 @@ private class UserVehicleTracker(
     private var listener: LocationListener? = null
     private var lastBearing = 0f
     private var currentType: VehicleType? = null
+    private var currentColor: Int? = null
 
     /** Sincroniza permiso, ícono y visibilidad. Barato: corre en cada recomposición. */
     fun sync() {
@@ -375,9 +382,11 @@ private class UserVehicleTracker(
             marker.setVisible(false)
         }
         val type = VehiclePrefs.load(context)
-        if (type != currentType) {
+        val color = VehiclePrefs.loadColor(context)
+        if (type != currentType || color != currentColor) {
             currentType = type
-            marker.icon = VehicleIcons.createIcon(context, type)
+            currentColor = color
+            marker.icon = VehicleIcons.createIcon(context, type, color)
         }
         // El marcador del usuario siempre al frente.
         mapView.overlays.remove(marker)

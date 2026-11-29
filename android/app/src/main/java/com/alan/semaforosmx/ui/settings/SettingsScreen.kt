@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -40,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -110,14 +114,19 @@ fun SettingsScreen(
     /** Vehículo elegido para la miniatura de «Mi ubicación» en el mapa. */
     var vehicleType by remember { mutableStateOf(VehiclePrefs.load(context)) }
 
+    /** Color de la carrocería elegido por el usuario. */
+    var vehicleColor by remember { mutableStateOf(VehiclePrefs.loadColor(context)) }
+
     /** Plus y su toggle de ubicación simulada (SPEC §9). */
     var plusEnabled by remember { mutableStateOf(PlusPrefs.isPlus(context)) }
-    var fakeGpsEnabled by remember { mutableStateOf(PlusPrefs.isFakeGpsEnabled(context)) }
+    var fakeGpsEnabled by remember {
+        mutableStateOf(PlusPrefs.isFakeGpsEnabled(context, authState.isAdmin))
+    }
 
-    /** Íconos de los vehículos (se dibujan una sola vez por composición). */
-    val vehicleIcons = remember {
+    /** Íconos de los vehículos (se redibujan al cambiar el color). */
+    val vehicleIcons = remember(vehicleColor) {
         VehicleType.entries.associateWith {
-            VehicleIcons.createIconBitmap(context, it).asImageBitmap()
+            VehicleIcons.createIconBitmap(context, it, vehicleColor).asImageBitmap()
         }
     }
 
@@ -292,6 +301,27 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = stringResource(R.string.settings_vehicle_color_title),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    VEHICLE_COLORS.forEach { color ->
+                        ColorSwatch(
+                            color = color,
+                            selected = color == vehicleColor,
+                            onClick = {
+                                vehicleColor = color
+                                VehiclePrefs.saveColor(context, color)
+                            }
+                        )
+                    }
+                }
             }
         }
 
@@ -339,34 +369,56 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (plusEnabled) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = stringResource(R.string.plus_fake_gps_title),
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Switch(
-                            checked = fakeGpsEnabled,
-                            onCheckedChange = { enabled ->
-                                PlusPrefs.setFakeGps(context, enabled)
-                                fakeGpsEnabled = enabled
-                            }
-                        )
-                    }
-                    Text(
-                        text = stringResource(R.string.plus_fake_gps_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
+                if (!plusEnabled) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.plus_not_active),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // Ubicación simulada (fake GPS): botón de menú para
+        // activarla/desactivarla (pedido de Alan, 2026-11-29). Es un
+        // beneficio Plus; el ADMIN también puede activarlo para
+        // pruebas. Los reportes hechos con ubicación simulada NO
+        // cuentan para la cuota Colaborador ni para el ranking
+        // (SPEC §6.10 y §9; migración 009).
+        Card(
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.plus_fake_gps_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = fakeGpsEnabled,
+                        onCheckedChange = { enabled ->
+                            PlusPrefs.setFakeGps(context, enabled)
+                            fakeGpsEnabled = enabled
+                        },
+                        enabled = plusEnabled || authState.isAdmin
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.plus_fake_gps_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!plusEnabled && !authState.isAdmin) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.plus_fake_gps_requires_plus),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -690,4 +742,39 @@ private fun VehicleOption(
             textAlign = TextAlign.Center
         )
     }
+}
+
+/** Colores de carrocería ofrecidos en Ajustes → Mi vehículo. */
+private val VEHICLE_COLORS = listOf(
+    0xFF2E7D32.toInt(), // verde Vía Verde (por defecto)
+    0xFF1565C0.toInt(), // azul
+    0xFFC62828.toInt(), // rojo
+    0xFF212121.toInt(), // negro
+    0xFF90A4AE.toInt(), // plata
+    0xFFEF6C00.toInt()  // naranja
+)
+
+/** Muestra de color seleccionable para la carrocería del vehículo. */
+@Composable
+private fun ColorSwatch(
+    color: Int,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(Color(color))
+            .border(
+                width = if (selected) 3.dp else 1.dp,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outline
+                },
+                shape = CircleShape
+            )
+            .clickable(onClick = onClick)
+    )
 }

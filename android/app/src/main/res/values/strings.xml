@@ -105,6 +105,7 @@
     <string name="plus_body">Sin anuncios y ubicación simulada para uso personal. Los reportes hechos con ubicación simulada no cuentan para la cuota ni el ranking.</string>
     <string name="plus_fake_gps_title">Ubicación simulada (fake GPS)</string>
     <string name="plus_fake_gps_body">Usa una ubicación falsa para probar las alertas. Los reportes hechos así no cuentan para la cuota ni el ranking.</string>
+    <string name="plus_fake_gps_requires_plus">Disponible con Plus.</string>
     <string name="plus_not_active">Plus aún no está disponible.</string>
     <string name="dev_simulate_plus_title">Simular Plus</string>
     <string name="dev_simulate_plus_body">Activa la condición Plus sin compra (solo pruebas, hasta que exista la compra en Google Play).</string>
@@ -147,6 +148,7 @@
     <!-- Ajustes: Mi vehículo (miniatura en el mapa) -->
     <string name="settings_vehicle_title">Mi vehículo</string>
     <string name="settings_vehicle_body">Elige cómo se ve tu auto en el mapa.</string>
+    <string name="settings_vehicle_color_title">Color del carro</string>
     <string name="vehicle_sedan">Sedán</string>
     <string name="vehicle_pickup">Pickup</string>
     <string name="vehicle_suv">SUV</string>

@@ -46,6 +46,10 @@ enum class VehicleType(val labelRes: Int) {
 object VehiclePrefs {
     private const val PREFS = "semaforos_mx_prefs"
     private const val KEY = "vehicle_type"
+    private const val COLOR_KEY = "vehicle_color"
+
+    /** Color por defecto de la carrocería (verde Vía Verde). */
+    const val DEFAULT_COLOR = 0xFF2E7D32.toInt()
 
     fun load(context: Context): VehicleType =
         VehicleType.fromName(
@@ -56,6 +60,16 @@ object VehiclePrefs {
     fun save(context: Context, type: VehicleType) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY, type.name).apply()
+    }
+
+    /** Color de la carrocería elegido por el usuario (ARGB). */
+    fun loadColor(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(COLOR_KEY, DEFAULT_COLOR)
+
+    fun saveColor(context: Context, color: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putInt(COLOR_KEY, color).apply()
     }
 }
 
@@ -72,11 +86,19 @@ object VehicleIcons {
     private val SHEEN = Color.argb(46, 255, 255, 255)
 
     /** Crea el ícono del vehículo como Drawable listo para el marcador. */
-    fun createIcon(context: Context, type: VehicleType): Drawable =
-        BitmapDrawable(context.resources, createIconBitmap(context, type))
+    fun createIcon(
+        context: Context,
+        type: VehicleType,
+        color: Int = VehiclePrefs.DEFAULT_COLOR
+    ): Drawable =
+        BitmapDrawable(context.resources, createIconBitmap(context, type, color))
 
     /** Dibuja la miniatura cenital del vehículo en un Bitmap. */
-    fun createIconBitmap(context: Context, type: VehicleType): Bitmap {
+    fun createIconBitmap(
+        context: Context,
+        type: VehicleType,
+        color: Int = VehiclePrefs.DEFAULT_COLOR
+    ): Bitmap {
         val density = context.resources.displayMetrics.density
         val (w, h) = when (type) {
             VehicleType.SEDAN -> 30 to 46
@@ -92,10 +114,10 @@ object VehicleIcons {
         val canvas = Canvas(bmp)
         canvas.scale(density, density)
         when (type) {
-            VehicleType.SEDAN -> drawSedan(canvas)
-            VehicleType.PICKUP -> drawPickup(canvas)
-            VehicleType.SUV -> drawSuv(canvas)
-            VehicleType.TRAILER -> drawTrailer(canvas)
+            VehicleType.SEDAN -> drawSedan(canvas, color)
+            VehicleType.PICKUP -> drawPickup(canvas, color)
+            VehicleType.SUV -> drawSuv(canvas, color)
+            VehicleType.TRAILER -> drawTrailer(canvas, color)
         }
         return bmp
     }
@@ -201,9 +223,9 @@ object VehicleIcons {
         }
     }
 
-    private fun drawSedan(canvas: Canvas) {
+    private fun drawSedan(canvas: Canvas, color: Int) {
         wheels(canvas, 1.6f to 9f, 28.4f to 9f, 1.6f to 35f, 28.4f to 35f)
-        body(canvas, 2f, 2f, 28f, 44f, 7f)
+        body(canvas, 2f, 2f, 28f, 44f, 7f, color)
         // Cabina (techo/cristales)
         glass(canvas, 7f, 17f, 23f, 30f, 5f)
         // Parabrisas y medallón (más oscuros)
@@ -212,21 +234,21 @@ object VehicleIcons {
         headlights(canvas, 8f to 6f, 22f to 6f)
     }
 
-    private fun drawPickup(canvas: Canvas) {
+    private fun drawPickup(canvas: Canvas, color: Int) {
         wheels(canvas, 1.6f to 10f, 30.4f to 10f, 1.6f to 38f, 30.4f to 38f, h = 8f)
-        body(canvas, 2f, 2f, 30f, 48f, 6f)
+        body(canvas, 2f, 2f, 30f, 48f, 6f, color)
         // Cabina
         glass(canvas, 7f, 9f, 25f, 26f, 5f)
         roundRect(canvas, 8f, 10f, 24f, 15f, 3f, fill(DARK_GLASS))
         // Caja (batea) trasera
-        roundRect(canvas, 7f, 30f, 25f, 45f, 3f, fill(BODY_DARK))
+        roundRect(canvas, 7f, 30f, 25f, 45f, 3f, fill(darken(color, 0.22f)))
         roundRect(canvas, 9.5f, 32.5f, 22.5f, 42.5f, 2f, stroke(DARK_GLASS, 0.8f))
         headlights(canvas, 8.5f to 6f, 23.5f to 6f)
     }
 
-    private fun drawSuv(canvas: Canvas) {
+    private fun drawSuv(canvas: Canvas, color: Int) {
         wheels(canvas, 1.6f to 9f, 32.4f to 9f, 1.6f to 37f, 32.4f to 37f, h = 8f)
-        body(canvas, 2f, 2f, 32f, 46f, 8f)
+        body(canvas, 2f, 2f, 32f, 46f, 8f, color)
         // Techo/cristales grande (la SUV es más cuadrada)
         glass(canvas, 7f, 10f, 27f, 38f, 6f)
         roundRect(canvas, 8f, 11f, 26f, 16f, 3f, fill(DARK_GLASS))
@@ -238,7 +260,7 @@ object VehicleIcons {
         headlights(canvas, 9f to 6f, 25f to 6f)
     }
 
-    private fun drawTrailer(canvas: Canvas) {
+    private fun drawTrailer(canvas: Canvas, color: Int) {
         wheels(
             canvas,
             3f to 8f, 31f to 8f,
@@ -246,12 +268,12 @@ object VehicleIcons {
             h = 6.5f
         )
         // Caja de carga (larga, un poco más oscura)
-        body(canvas, 3f, 26f, 31f, 68f, 3f, BODY_DARK)
+        body(canvas, 3f, 26f, 31f, 68f, 3f, darken(color, 0.22f))
         // Líneas de panel en la caja
         roundRect(canvas, 5f, 42f, 29f, 43.5f, 0.8f, fill(Color.argb(60, 0, 0, 0)))
         roundRect(canvas, 5f, 56f, 29f, 57.5f, 0.8f, fill(Color.argb(60, 0, 0, 0)))
         // Cabina
-        body(canvas, 5f, 2f, 29f, 24f, 6f)
+        body(canvas, 5f, 2f, 29f, 24f, 6f, color)
         glass(canvas, 7f, 4f, 27f, 12f, 4f)
         headlights(canvas, 9f to 6f, 25f to 6f)
     }

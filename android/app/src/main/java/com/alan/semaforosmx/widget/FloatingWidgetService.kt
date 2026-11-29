@@ -910,7 +910,9 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                 promptLogin()
                 return@launch
             }
-            val allowMock = com.alan.semaforosmx.data.PlusPrefs.isFakeGpsEnabled(this@FloatingWidgetService)
+            val allowMock = com.alan.semaforosmx.data.PlusPrefs.isFakeGpsEnabled(
+                this@FloatingWidgetService, isAdmin()
+            )
             val check = GpsVerification.check(
                 location, light.latitude, light.longitude,
                 bypassAntiAbuse = isAdmin(),
@@ -1001,7 +1003,9 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                 promptLogin()
                 return@launch
             }
-            val allowMock = com.alan.semaforosmx.data.PlusPrefs.isFakeGpsEnabled(this@FloatingWidgetService)
+            val allowMock = com.alan.semaforosmx.data.PlusPrefs.isFakeGpsEnabled(
+                this@FloatingWidgetService, isAdmin()
+            )
             val check = GpsVerification.check(
                 location, null, null,
                 bypassAntiAbuse = isAdmin(),

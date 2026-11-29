@@ -35,9 +35,15 @@ object PlusPrefs {
         }
     }
 
-    /** ¿El toggle de ubicación simulada está activado (y hay Plus)? */
-    fun isFakeGpsEnabled(context: Context): Boolean =
-        isPlus(context) && prefs(context).getBoolean(KEY_FAKE_GPS, false)
+    /**
+     * ¿El toggle de ubicación simulada está activado (y hay Plus, o el
+     * usuario es ADMIN probando)? El ADMIN puede activarlo sin Plus
+     * para pruebas (botón de menú en Ajustes, pedido de Alan
+     * 2026-11-29); el bypass ADMIN de GpsVerification ya le permitía
+     * ubicaciones simuladas de todos modos.
+     */
+    fun isFakeGpsEnabled(context: Context, isAdmin: Boolean = false): Boolean =
+        (isPlus(context) || isAdmin) && prefs(context).getBoolean(KEY_FAKE_GPS, false)
 
     /** Activa/desactiva el uso de ubicación simulada (solo con Plus). */
     fun setFakeGps(context: Context, enabled: Boolean) {

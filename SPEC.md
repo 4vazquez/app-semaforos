@@ -651,6 +651,16 @@ formal («sin definir como competencia»).
   login y GPS verificado (§6.7: en el lugar, fix fresco, sin mock
   location). Un semáforo cuenta una sola vez por semana aunque se
   sincronice varias veces. **Sin tope:** más aportes, más puntos.
+- **Ubicación simulada (fake GPS) NO cuenta (Alan, 2026-11-29):** los
+  reportes hechos con ubicación simulada (beneficio Plus, §9) se
+  guardan marcados como `simulated` pero **no cuentan para el
+  ranking ni para la cuota** — tampoco alimentan el modelo de tiempos
+  ni confirman semáforos nuevos. El filtro está en la función
+  `top_collaborators_week` (migración 009) y en el repositorio local.
+  Con GPS real, el botón Sync verde sí cuenta normalmente; con fake
+  GPS activado, el sync se registra solo para uso personal y queda
+  fuera del rating. El interruptor para activar/desactivar el fake
+  GPS vive en Ajustes («Ubicación simulada (fake GPS)»).
 - **La cuota mensual de 20 distintos (§6.5) es independiente:** es lo
   que conserva el beneficio sin anuncios (Colaborador). El ranking no
   la sustituye ni la cambia. (Ojo con el nombre: el beneficio que se
