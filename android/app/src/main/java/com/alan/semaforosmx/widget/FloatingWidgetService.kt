@@ -18,6 +18,8 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Toast
@@ -111,6 +113,7 @@ import java.util.Calendar
 class FloatingWidgetService : Service(), SavedStateRegistryOwner {
 
     companion object {
+        private const val TAG = "FloatingWidgetService"
         const val ACTION_START = "com.alan.semaforosmx.widget.START"
         const val ACTION_STOP = "com.alan.semaforosmx.widget.STOP"
         private const val NOTIFICATION_ID = 1
@@ -426,6 +429,13 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
 
     private fun attachOverlay() {
         if (overlayView != null) return
+        // Sin permiso de superposición el widget nunca puede aparecer; no
+        // intentar mostrarlo (addView lanzaría SecurityException y tumbaría
+        // el servicio en bucle). La app lo pide desde Alertas/Ajustes.
+        if (!Settings.canDrawOverlays(this)) {
+            Log.w(TAG, "Sin permiso de overlay: widget no disponible")
+            return
+        }
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val view = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@FloatingWidgetService)
@@ -482,7 +492,14 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             x = (xDp * density).toInt()
             y = (yDp * density).toInt()
         }
-        windowManager?.addView(view, params)
+        try {
+            windowManager?.addView(view, params)
+        } catch (e: Exception) {
+            // Fallar suave: sin overlay no hay widget, pero el servicio
+            // sigue vigilando por si el permiso llega después.
+            Log.w(TAG, "No se pudo mostrar el widget", e)
+            return
+        }
         overlayView = view
         overlayParams = params
     }

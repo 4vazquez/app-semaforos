@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,6 +52,8 @@ fun AlertasScreen(
     userId: String?,
     widgetActive: Boolean,
     hasBackgroundLocation: Boolean = true,
+    hasOverlayPermission: Boolean = true,
+    onRequestOverlayPermission: () -> Unit = {},
     onToggleWidget: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -67,9 +71,12 @@ fun AlertasScreen(
         mode = AdsManager.widgetMode(contribution)
     }
 
+    // La pantalla hace scroll: con todas las tarjetas el contenido no
+    // cabe en una pantalla (mismo bug que Ajustes, corregido en v1.1.19).
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -99,6 +106,25 @@ fun AlertasScreen(
                             else R.string.widget_activate
                         )
                     )
+                }
+                // Sin permiso de superposición el widget nunca aparece:
+                // avisar y dar acceso directo al ajuste del sistema
+                // (bug reportado por Alan 2026-11-29: el widget nunca
+                // se vio al conducir).
+                if (!hasOverlayPermission) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.alertas_overlay_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = onRequestOverlayPermission,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    ) {
+                        Text(text = stringResource(R.string.alertas_overlay_grant))
+                    }
                 }
                 // Sin ubicación en segundo plano el widget no puede
                 // detectar semáforos con la app cerrada: indicar cómo

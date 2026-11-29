@@ -167,10 +167,10 @@ private fun TestModeBadge(modifier: Modifier = Modifier) {
 }
 
 /**
- * Botón del widget con retroalimentación de presión: se encoge un poco
- * mientras se presiona, para que el usuario SIENTA que lo presionó
- * (pedido de Alan 2026-11-29: los botones se sentían transparentes y
- * sin respuesta). La vibración de clic la dispara el servicio.
+ * Botón del widget con retroalimentación de presión: se encoge y baja la
+ * sombra mientras se presiona, para que el usuario SIENTA que lo presionó
+ * y lo vea hundirse (pedido de Alan 2026-11-29: los botones se sentían
+ * planos y transparentes). La vibración de clic la dispara el servicio.
  */
 @Composable
 private fun PressScaleButton(
@@ -182,15 +182,29 @@ private fun PressScaleButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    // Hundido visible: se encoge 15% y la sombra cae al presionarlo.
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
+        targetValue = if (pressed) 0.85f else 1f,
         animationSpec = tween(durationMillis = 90),
         label = "pressScale"
+    )
+    val elevation by animateFloatAsState(
+        targetValue = if (pressed) 1f else 6f,
+        animationSpec = tween(durationMillis = 90),
+        label = "pressElevation"
     )
     Button(
         onClick = onClick,
         enabled = enabled,
         colors = colors,
+        elevation = ButtonDefaults.buttonElevation(
+            defaultElevation = elevation.dp,
+            pressedElevation = elevation.dp,
+            disabledElevation = 0.dp
+        ),
+        border = androidx.compose.foundation.BorderStroke(
+            1.5.dp, Color.Black.copy(alpha = 0.35f)
+        ),
         interactionSource = interactionSource,
         modifier = modifier.scale(scale)
     ) {
@@ -429,17 +443,17 @@ private fun StatusLegend(
         modifier = modifier
             .fillMaxWidth()
             .scale(scale.value)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(
                 (if (isError) Color(0xFFD50000) else Color(0xFF00C853))
-                    .copy(alpha = 0.95f)
+                    .copy(alpha = 0.97f)
             )
-            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = 9.dp)
     ) {
         Text(
             text = stringResource(resId),
             color = Color.White,
-            fontSize = 14.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.ExtraBold,
             textAlign = TextAlign.Center
         )

@@ -535,6 +535,8 @@ class MainActivity : ComponentActivity() {
                                 context,
                                 Manifest.permission.ACCESS_BACKGROUND_LOCATION
                             ) == PackageManager.PERMISSION_GRANTED,
+                    hasOverlayPermission = Settings.canDrawOverlays(context),
+                    onRequestOverlayPermission = onRequestOverlayPermission,
                     onToggleWidget = {
                         if (!hasOverlayPermission()) {
                             onRequestOverlayPermission()

@@ -74,6 +74,8 @@
     <string name="ranking_save">Guardar</string>
     <string name="ranking_saved">Listo, ya apareces en el ranking.</string>
     <string name="ranking_nickname_saved">¡Tu nombre ha sido guardado exitosamente!</string>
+    <string name="alertas_overlay_hint">Falta el permiso para mostrar el widget sobre otras apps. Sin él, el widget nunca aparece aunque esté activado.</string>
+    <string name="alertas_overlay_grant">Otorgar permiso</string>
 
     <!-- Verificación de conductor (sello Colaborador, SPEC §6.9). -->
     <string name="verification_title">Verificación de conductor</string>
