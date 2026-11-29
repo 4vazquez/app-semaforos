@@ -115,6 +115,39 @@ object AuthManager {
         _authState.value = AuthState(user = user, loginAvailable = loginAvailable)
         if (session.isExpired()) {
             refreshSession()
+        } else {
+            // Sesión válida: re-leer el rol del servidor por si cambió
+            // desde el login (p. ej. promoción a ADMIN). Sin esto, el
+            // cambio de rol solo se veía al volver a iniciar sesión.
+            refreshCachedRole(session, user)
+        }
+    }
+
+    /**
+     * Re-lee la fila `users` del servidor y actualiza el rol cacheado si
+     * cambió. Best-effort: si la red falla, se conserva el rol cacheado.
+     * Bug corregido 2026-11-29: tras promover a Alan a ADMIN, la app
+     * seguía mostrando el rol USER cacheado del login y el switch de
+     * fake GPS quedaba congelado («Disponible con Plus»).
+     */
+    private suspend fun refreshCachedRole(session: AuthSession, user: AppUser): AppUser {
+        val api = authApi ?: return user
+        return try {
+            val row = api.fetchUserRow(session.userId, session.accessToken) ?: return user
+            val fresh = row.toAppUser()
+            if (fresh.role != user.role ||
+                fresh.displayName != user.displayName ||
+                fresh.photoUrl != user.photoUrl
+            ) {
+                saveSession(session, fresh)
+                _authState.value = _authState.value.copy(user = fresh)
+                fresh
+            } else {
+                user
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo refrescar el rol desde el servidor", e)
+            user
         }
     }
 
@@ -213,6 +246,9 @@ object AuthManager {
             val fresh = api.refreshSession(session.refreshToken).toSession()
             val user = _authState.value.user ?: readCachedUser() ?: return false
             saveSession(fresh, user)
+            // Tras refrescar el token, re-leer el rol del servidor para
+            // reflejar cambios hechos por el Admin sin re-login.
+            refreshCachedRole(fresh, user)
             true
         } catch (e: Exception) {
             Log.w(TAG, "Refresco de sesión falló, cerrando sesión", e)
