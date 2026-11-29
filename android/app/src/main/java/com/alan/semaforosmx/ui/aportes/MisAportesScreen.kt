@@ -29,6 +29,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alan.semaforosmx.R
@@ -88,6 +92,11 @@ fun MisAportesScreen(
     val needsLogin = supabaseConfigured && !isSignedIn
     val effectiveUserId = repoUserId ?: ""
     val scope = rememberCoroutineScope()
+    // Confirmación visible al guardar el apodo (pedido de Alan
+    // 2026-11-29: «nada pasa cuando lo presionas… tu nombre ha sido
+    // guardado exitosamente»).
+    val snackbarHostState = remember { SnackbarHostState() }
+    val nicknameSavedMessage = stringResource(R.string.ranking_nickname_saved)
     var contribution by remember {
         mutableStateOf(UserContribution(effectiveUserId, InMemoryTimingRepository.currentMonth()))
     }
@@ -108,8 +117,9 @@ fun MisAportesScreen(
         optIn = rankingRepo.optInFor(uid)
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -157,6 +167,8 @@ fun MisAportesScreen(
                         rankingRepo.setOptIn(uid, nickname, show)
                         optIn = rankingRepo.optInFor(uid)
                         ranking = rankingRepo.topWeek(10)
+                        // Confirmación clara de que el apodo quedó guardado.
+                        snackbarHostState.showSnackbar(nicknameSavedMessage)
                     }
                 }
             )
@@ -182,6 +194,13 @@ fun MisAportesScreen(
         }
         // Espacio final para que el último renglón no quede pegado al menú.
         item { Spacer(modifier = Modifier.height(8.dp)) }
+    }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 16.dp)
+        )
     }
 }
 
@@ -322,6 +341,9 @@ private fun RankingCard(
     var nickname by remember(optIn.nickname) { mutableStateOf(optIn.nickname ?: "") }
     var showInRanking by remember(optIn.showInRanking) { mutableStateOf(optIn.showInRanking) }
     val myPlace = ranking.indexOfFirst { it.userId == userId } + 1
+    // El usuario debe sentir que presionó el botón (pedido de Alan
+    // 2026-11-29): vibración corta al tocar Guardar.
+    val haptics = LocalHapticFeedback.current
 
     Card(
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -416,7 +438,10 @@ private fun RankingCard(
                     )
                 }
                 Button(
-                    onClick = { onOptInSave(nickname, showInRanking) },
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onOptInSave(nickname, showInRanking)
+                    },
                     enabled = nickname.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
                 ) {

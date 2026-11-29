@@ -3,11 +3,14 @@ package com.alan.semaforosmx.widget
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -162,6 +166,38 @@ private fun TestModeBadge(modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * Botón del widget con retroalimentación de presión: se encoge un poco
+ * mientras se presiona, para que el usuario SIENTA que lo presionó
+ * (pedido de Alan 2026-11-29: los botones se sentían transparentes y
+ * sin respuesta). La vibración de clic la dispara el servicio.
+ */
+@Composable
+private fun PressScaleButton(
+    onClick: () -> Unit,
+    colors: ButtonColors,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = tween(durationMillis = 90),
+        label = "pressScale"
+    )
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        colors = colors,
+        interactionSource = interactionSource,
+        modifier = modifier.scale(scale)
+    ) {
+        content()
+    }
+}
+
 /** Barra vertical completa (Colaborador/Plus): LED + botones + opacidad. */
 @Composable
 private fun FullWidgetOverlay(
@@ -282,7 +318,7 @@ private fun FullWidgetOverlay(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
+                    PressScaleButton(
                         onClick = onSyncVerde,
                         enabled = !isTestMode,
                         colors = ButtonDefaults.buttonColors(
@@ -298,7 +334,7 @@ private fun FullWidgetOverlay(
                             textAlign = TextAlign.Center
                         )
                     }
-                    Button(
+                    PressScaleButton(
                         onClick = onAquiHaySemaforo,
                         enabled = !isTestMode,
                         colors = ButtonDefaults.buttonColors(
@@ -318,7 +354,7 @@ private fun FullWidgetOverlay(
                     // Mensajería ligera: solo detenido en un semáforo
                     // verificado cercano (el servicio decide cuándo).
                     if (showAskButton) {
-                        Button(
+                        PressScaleButton(
                             onClick = onAsk,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color(0xFF1565C0),
@@ -462,7 +498,7 @@ private fun ReadyToSyncContent(
             )
         }
 
-        Button(
+        PressScaleButton(
             onClick = onSyncVerde,
             colors = ButtonDefaults.buttonColors(
                 containerColor = Color(0xFF2E7D32),
@@ -480,7 +516,7 @@ private fun ReadyToSyncContent(
             )
         }
 
-        Button(
+        PressScaleButton(
             onClick = onCancel,
             colors = ButtonDefaults.buttonColors(
                 containerColor = Color(0xFF616161),

@@ -848,6 +848,12 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
     private fun showWidgetStatus(resId: Int) {
         statusMessageResId = resId
         statusIsError = resId in ERROR_STATUS_RES_IDS
+        // Confirmación que se siente además de verse: vibración corta en
+        // éxito (pedido de Alan 2026-11-29: «nada pasa cuando lo
+        // presionas, te quedas en la incertidumbre»).
+        if (resId !in ERROR_STATUS_RES_IDS) {
+            vibrateClick()
+        }
         statusMessageJob?.cancel()
         statusMessageJob = scope.launch {
             delay(STATUS_MESSAGE_MILLIS)
@@ -875,6 +881,8 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
 
     /** El conductor presionó "Sync verde": el semáforo cambió justo ahora. */
     private fun onSyncVerdePressed() {
+        // El usuario debe sentir el clic (pedido de Alan 2026-11-29).
+        vibrateClick()
         // En modo prueba los botones no guardan nada (además de estar
         // desactivados en el overlay): doble protección, la de verdad es
         // esta — la UI sola no basta.
@@ -977,6 +985,8 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
      * Si ya estaba armado, este botón cancela el reporte pendiente.
      */
     private fun onAquiHaySemaforoPressed() {
+        // El usuario debe sentir el clic (pedido de Alan 2026-11-29).
+        vibrateClick()
         // En modo prueba los botones no guardan nada (ver onSyncVerdePressed).
         if (isTestMode) {
             showServiceToast(R.string.test_mode_no_save)
@@ -1043,6 +1053,7 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
      * nunca manejando (la app no fomenta textear al volante).
      */
     private fun onAskPressed() {
+        vibrateClick()
         if (isTestMode) {
             showServiceToast(R.string.test_mode_no_save)
             return
@@ -1082,6 +1093,7 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
 
     /** El conductor eligió una respuesta predefinida en el panel. */
     private fun onAnswerPressed(option: AnswerOption) {
+        vibrateClick()
         if (isTestMode) {
             showServiceToast(R.string.test_mode_no_save)
             return
@@ -1324,6 +1336,24 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         } else {
             @Suppress("DEPRECATION")
             vibrator.vibrate(150)
+        }
+    }
+
+    /**
+     * Vibración corta de «clic»: el usuario debe SENTIR que presionó el
+     * botón (pedido de Alan 2026-11-29: los botones se sentían
+     * transparentes y sin respuesta). Respeta la preferencia de vibración.
+     */
+    private fun vibrateClick() {
+        val enabled = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(PREF_VIBRATION, true)
+        if (!enabled) return
+        val vibrator = getSystemService(VIBRATOR_SERVICE) as? Vibrator ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator.vibrate(VibrationEffect.createOneShot(40, 180))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(40)
         }
     }
 

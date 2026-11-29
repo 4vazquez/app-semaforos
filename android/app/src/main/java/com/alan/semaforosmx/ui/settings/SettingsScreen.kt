@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
@@ -162,9 +164,15 @@ fun SettingsScreen(
         }
     }
 
+    // La pantalla hace scroll: con todas las tarjetas (Cuenta, vehículo,
+    // verificación, Plus, fake GPS, preferencias) el contenido no cabe
+    // en una pantalla y las tarjetas de abajo quedaban inalcanzables
+    // (bug reportado por Alan 2026-11-29: no veía la tarjeta de
+    // ubicación simulada).
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
