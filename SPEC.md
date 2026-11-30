@@ -240,7 +240,7 @@ internacional.
 | 7 | Paquete anti-abuso: verificación GPS, anti-mock, anti-salto, una cuenta por dispositivo, trust, UNVERIFIED, tope diario | ✅ Implementado (cliente; la aplicación en servidor es v1, ver §6.7) |
 | 8 | Monetización en tres niveles: Gratis / Colaborador / Plus (stub) | ✅ Esqueleto (AdMob con ID de prueba; Plus sin flujo de pago) |
 | 9 | Términos y Condiciones v1.5: aceptación en primera apertura + relectura en Ajustes | ✅ Implementado (texto = borrador, pendiente de revisión legal) |
-| 10 | Menú inferior dentro de la app (Mapa / Mis aportes / Alertas / Ajustes) + pantalla «Mis aportes» (progreso X/20, estado Colaborador, trust, historial) + widget por proximidad en segundo plano con dos modos (completo para Colaborador/Plus, solo LED para Gratis) | ✅ Implementado (v0.2.0) |
+| 10 | Menú inferior dentro de la app (Mapa / Mis aportes / Alertas / Ajustes) + pantalla «Mis aportes» (progreso X/20, estado Colaborador, trust, historial) + widget por proximidad en segundo plano con dos modos (completo para Colaborador/Plus y siempre para el ADMIN, solo LED para Gratis) | ✅ Implementado (v0.2.0) |
 
 **Fuera del MVP:** iOS, detección del semáforo por cámara con IA, voz
 («verde»), rutas/navegación, cuentas de usuario con contraseña, pagos
@@ -566,7 +566,7 @@ el programa no otorga (ver Términos §7 Bis).
 | Agregar semáforo («Aquí hay un semáforo») | ❌ no | ✅ sí | ✅ sí |
 | Reportar «Ya no existe» | ❌ no | ✅ sí | ✅ sí |
 | Ver sus propios aportes y progreso (X/20, confianza) | ❌ no | ✅ solo los suyos | ✅ los suyos y los de todos |
-| Widget completo (botones + opacidad) | ❌ solo LED | ✅ al llegar a 20 distintos/mes | ✅ sí |
+| Widget completo (botones + opacidad) | ❌ solo LED | ✅ al llegar a 20 distintos/mes | ✅ sí (el ADMIN siempre lo ve completo, decisión de Alan 2026-11-29) |
 | Aprobar / rechazar semáforos nuevos | ❌ no | ❌ no | ✅ solo admin |
 | Ocultar / restaurar semáforos | ❌ no | ❌ no | ✅ solo admin |
 | Ver reportes, confianza de usuarios y métricas globales | ❌ no | ❌ no | ✅ solo admin |

@@ -58,9 +58,11 @@ import com.alan.semaforosmx.data.repository.RepositoryProvider
 import com.alan.semaforosmx.sensing.GpsVerification
 import com.alan.semaforosmx.sensing.LocationHelper
 import com.alan.semaforosmx.sensing.MovementDetector
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -296,7 +298,11 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             }
         }
 
-    private val scope = CoroutineScope(Dispatchers.Main + Job())
+    // SupervisorJob (no Job): si una corrutina hija falla (p. ej. una
+    // actualización de proximidad), no cancela al resto — el ticker y la
+    // prueba manual siguen vivos. Con Job plano, un fallo congelaba el
+    // overlay en pantalla para siempre (bug Alan 2026-11-29: LED pegado).
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var tickerJob: Job? = null
 
     private var windowManager: WindowManager? = null
@@ -643,6 +649,18 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             }
             return
         }
+        // El ADMIN siempre ve el widget completo (es el dueño probando la
+        // app: sin botones no puede verificar SYNC VERDE / AQUÍ HAY
+        // SEMÁFORO — reporte de Alan 2026-11-29: «sigo sin widget de Sync
+        // ni de aquí hay semáforo»). En modo prueba también se fuerza
+        // completo para que la prueba muestre el widget real.
+        if (isAdmin() || isTestMode) {
+            if (widgetMode != WidgetMode.FULL) {
+                widgetMode = WidgetMode.FULL
+                updateOverlaySize(WidgetMode.FULL)
+            }
+            return
+        }
         val uid = currentUserId() ?: return
         val contribution = withContext(Dispatchers.IO) {
             RepositoryProvider.repository.contributionFor(
@@ -860,38 +878,47 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         tickerJob?.cancel()
         tickerJob = scope.launch {
             while (isActive) {
-                refreshCountdown()
-                // En modo prueba, re-alimentar la ubicación simulada cada
-                // segundo: si el usuario abrió la app (el overlay se
-                // oculta) y la cierra, el widget vuelve a aparecer sin
-                // esperar un fix GPS real (que en modo prueba se ignora).
-                if (isTestMode) {
-                    val simulated = testSimulatedLocation
-                    if (simulated != null) {
-                        scope.launch(Dispatchers.IO) { updateNearestLight(simulated) }
+                // Cinturón y tirantes: ningún fallo en un tick puede matar
+                // el bucle (con Job plano un error congelaba el overlay en
+                // pantalla para siempre — bug Alan 2026-11-29).
+                try {
+                    refreshCountdown()
+                    // En modo prueba, re-alimentar la ubicación simulada cada
+                    // segundo: si el usuario abrió la app (el overlay se
+                    // oculta) y la cierra, el widget vuelve a aparecer sin
+                    // esperar un fix GPS real (que en modo prueba se ignora).
+                    if (isTestMode) {
+                        val simulated = testSimulatedLocation
+                        if (simulated != null) {
+                            scope.launch(Dispatchers.IO) { updateNearestLight(simulated) }
+                        }
                     }
-                }
-                // Re-evaluar el modo cada 30 s: si el usuario llegó a los 20
-                // semáforos distintos del mes, el widget pasa a completo sin
-                // reiniciar nada.
-                if (++ticksSinceModeCheck >= MODE_RECHECK_TICKS) {
-                    ticksSinceModeCheck = 0
-                    refreshWidgetMode()
-                }
-                // Espejo observable de «detenido» para el botón de
-                // mensajería (solo se puede preguntar/responder parado).
-                isStoppedState = movementDetector.isStopped
-                // Con el panel de mensajería abierto, refrescar las
-                // respuestas de otros conductores cada ~10 s.
-                if (chatOpen && ++ticksSinceChatRefresh >= CHAT_REFRESH_TICKS) {
-                    ticksSinceChatRefresh = 0
-                    refreshChatIfOpen()
-                }
-                // Si la app se abrió, el overlay se oculta (el menú está
-                // dentro de la app; el widget trabaja cuando está cerrada).
-                // Excepción: la prueba manual lo fuerza visible ~10 s.
-                if (appInForeground && overlayView != null && !testOverlayActive) {
-                    detachOverlay()
+                    // Re-evaluar el modo cada 30 s: si el usuario llegó a los 20
+                    // semáforos distintos del mes, el widget pasa a completo sin
+                    // reiniciar nada.
+                    if (++ticksSinceModeCheck >= MODE_RECHECK_TICKS) {
+                        ticksSinceModeCheck = 0
+                        refreshWidgetMode()
+                    }
+                    // Espejo observable de «detenido» para el botón de
+                    // mensajería (solo se puede preguntar/responder parado).
+                    isStoppedState = movementDetector.isStopped
+                    // Con el panel de mensajería abierto, refrescar las
+                    // respuestas de otros conductores cada ~10 s.
+                    if (chatOpen && ++ticksSinceChatRefresh >= CHAT_REFRESH_TICKS) {
+                        ticksSinceChatRefresh = 0
+                        refreshChatIfOpen()
+                    }
+                    // Si la app se abrió, el overlay se oculta (el menú está
+                    // dentro de la app; el widget trabaja cuando está cerrada).
+                    // Excepción: la prueba manual lo fuerza visible ~10 s.
+                    if (appInForeground && overlayView != null && !testOverlayActive) {
+                        detachOverlay()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error en el tick del widget; se continúa", e)
                 }
                 delay(1_000L)
             }
@@ -899,19 +926,15 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
     }
 
     private suspend fun refreshCountdown() {
-        val light = nearestLight ?: return
-        // Doble protección: aunque el semáforo más cercano se calculó con
-        // VERIFICADOS, su estado pudo cambiar entre actualizaciones.
-        if (light.status != LightStatus.VERIFIED) {
-            ledState = LedState.UNKNOWN
-            showCountdown = false
-            return
-        }
-        val now = System.currentTimeMillis()
-        // Modo prueba: el tiempo es un ciclo sintético de 30 s (ver
-        // TestTimingCycle). No se consulta el repositorio real: los datos
-        // de prueba nunca se mezclan con la agregación.
+        // Modo prueba PRIMERO (bug Alan 2026-11-29: el LED se congelaba
+        // en «¡Verde!»): el ciclo sintético no depende de que haya un
+        // semáforo cercano en el repositorio. Antes, si la consulta de
+        // semáforos fallaba (nearestLight == null), la función salía sin
+        // actualizar el LED y se quedaba pegado en el último estado.
+        // No se consulta el repositorio real: los datos de prueba nunca
+        // se mezclan con la agregación.
         if (isTestMode) {
+            val now = System.currentTimeMillis()
             val elapsedSeconds = (now - testCycleStartMillis) / 1000L
             val fake = TestTimingCycle.stateAt(elapsedSeconds)
             if (fake.ledState == LedState.ALERT &&
@@ -925,6 +948,15 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             showCountdown = fake.showCountdown
             return
         }
+        val light = nearestLight ?: return
+        // Doble protección: aunque el semáforo más cercano se calculó con
+        // VERIFICADOS, su estado pudo cambiar entre actualizaciones.
+        if (light.status != LightStatus.VERIFIED) {
+            ledState = LedState.UNKNOWN
+            showCountdown = false
+            return
+        }
+        val now = System.currentTimeMillis()
         val hourSlot = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val dayType = InMemoryTimingRepository.currentDayType()
         val timing = RepositoryProvider.repository.timingFor(light.id, hourSlot, dayType)
