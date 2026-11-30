@@ -113,7 +113,9 @@ class InMemoryTimingRepository : TimingRepository {
         return unverified
     }
 
-    override suspend fun canSubmitNewLight(userId: String): Boolean {
+    override suspend fun canSubmitNewLight(userId: String, bypassDailyCap: Boolean): Boolean {
+        // El ADMIN no tiene tope diario (decisión de Alan 2026-11-29).
+        if (bypassDailyCap) return true
         val key = "$userId|${currentDay()}"
         return (dailyAdds[key] ?: 0) < MapCorrection.MAX_NEW_LIGHTS_PER_DAY
     }
@@ -125,7 +127,8 @@ class InMemoryTimingRepository : TimingRepository {
         gpsAccuracyMeters: Float,
         reportedAtMillis: Long,
         source: ReportSource,
-        simulated: Boolean
+        simulated: Boolean,
+        bypassDailyCap: Boolean
     ): NewLightOutcome {
         val now = System.currentTimeMillis()
         // El reporte de tiempo va con el momento del verde: en el flujo
@@ -163,8 +166,9 @@ class InMemoryTimingRepository : TimingRepository {
             )
             return NewLightOutcome(existing, NewLightStatus.CONFIRMED_EXISTING)
         }
-        // Tope diario: 5 semáforos nuevos por usuario por día.
-        if (!canSubmitNewLight(userId)) {
+        // Tope diario: 10 semáforos nuevos por usuario por día (el ADMIN
+        // no tiene tope, bypassDailyCap).
+        if (!canSubmitNewLight(userId, bypassDailyCap)) {
             return NewLightOutcome(null, NewLightStatus.DAILY_CAP_REACHED)
         }
         val light = addLight(

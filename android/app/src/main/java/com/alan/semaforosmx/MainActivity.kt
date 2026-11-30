@@ -117,6 +117,12 @@ class MainActivity : ComponentActivity() {
 
     private enum class AppScreen { MAP, APORTES, ALERTAS, SETTINGS, TERMS_VIEW, PRIVACY_VIEW, VERIFICATION }
 
+    companion object {
+        /** Respiro entre pedidos automáticos del permiso de overlay:
+         *  si falta, se vuelve a pedir como máximo una vez al día. */
+        private const val OVERLAY_REASK_MILLIS = 24L * 60 * 60 * 1000
+    }
+
     /**
      * Contador de onResume: permite reanudar la descarga de una
      * actualización cuando el usuario vuelve de Ajustes tras conceder el
@@ -359,8 +365,10 @@ class MainActivity : ComponentActivity() {
         // quiere. Si el widget estaba activo al cerrar la app (o tras
         // reiniciar el teléfono / un cierre del servicio), re-arrancarlo:
         // el estado persiste en preferencias, no solo en memoria. Sin
-        // permiso de superposición se pide automáticamente UNA sola vez
-        // (Alertas lo vuelve a pedir después).
+        // permiso de superposición se vuelve a pedir con un respiro de
+        // 24 h (antes era UNA sola vez en la vida: si el usuario lo
+        // descartaba, el widget nunca aparecía — bug reportado por Alan
+        // 2026-11-29: «sigo sin ver el widget»).
         LaunchedEffect(Unit) {
             if (!widgetActive) return@LaunchedEffect
             if (Settings.canDrawOverlays(context)) {
@@ -369,8 +377,10 @@ class MainActivity : ComponentActivity() {
                 val prefs = context.getSharedPreferences(
                     "semaforos_mx_prefs", Context.MODE_PRIVATE
                 )
-                if (!prefs.getBoolean("overlay_auto_asked", false)) {
-                    prefs.edit().putBoolean("overlay_auto_asked", true).apply()
+                val now = System.currentTimeMillis()
+                val lastAsk = prefs.getLong("overlay_asked_at", 0L)
+                if (now - lastAsk > OVERLAY_REASK_MILLIS) {
+                    prefs.edit().putLong("overlay_asked_at", now).apply()
                     onRequestOverlayPermission()
                 }
             }
@@ -537,6 +547,15 @@ class MainActivity : ComponentActivity() {
                             ) == PackageManager.PERMISSION_GRANTED,
                     hasOverlayPermission = Settings.canDrawOverlays(context),
                     onRequestOverlayPermission = onRequestOverlayPermission,
+                    onOpenAppSettings = {
+                        val intent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                        ).apply {
+                            data = Uri.fromParts("package", packageName, null)
+                        }
+                        context.startActivity(intent)
+                    },
+                    onTestWidget = { FloatingWidgetService.testShowOverlay(context) },
                     onToggleWidget = {
                         if (!hasOverlayPermission()) {
                             onRequestOverlayPermission()
@@ -796,7 +815,12 @@ class MainActivity : ComponentActivity() {
                     } else {
                         scope.launch {
                             val canAdd = withContext(Dispatchers.IO) {
-                                RepositoryProvider.repository.canSubmitNewLight(repoUserId)
+                                RepositoryProvider.repository.canSubmitNewLight(
+                                    repoUserId,
+                                    // El ADMIN no tiene tope diario (Alan, 2026-11-29).
+                                    bypassDailyCap =
+                                        AuthManager.cachedUserRole() == UserRole.ADMIN
+                                )
                             }
                             if (!canAdd) {
                                 showToast(R.string.daily_cap_reached)
@@ -1119,7 +1143,9 @@ class MainActivity : ComponentActivity() {
             val repo = RepositoryProvider.repository
             val result = repo.reportNewLightAt(
                 location.latitude, location.longitude, userId, location.accuracy,
-                simulated = simulated
+                simulated = simulated,
+                // El ADMIN no tiene tope diario (Alan, 2026-11-29).
+                bypassDailyCap = AuthManager.cachedUserRole() == UserRole.ADMIN
             )
             if ((result.status == NewLightStatus.CREATED ||
                     result.status == NewLightStatus.CONFIRMED_EXISTING) &&

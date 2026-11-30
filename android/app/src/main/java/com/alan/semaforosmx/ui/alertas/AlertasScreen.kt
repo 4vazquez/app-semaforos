@@ -54,6 +54,8 @@ fun AlertasScreen(
     hasBackgroundLocation: Boolean = true,
     hasOverlayPermission: Boolean = true,
     onRequestOverlayPermission: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {},
+    onTestWidget: () -> Unit = {},
     onToggleWidget: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -107,6 +109,18 @@ fun AlertasScreen(
                         )
                     )
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                // Prueba manual: muestra el widget ~10 s aquí mismo para
+                // verificar que el overlay funciona (diagnóstico de Alan
+                // 2026-11-29: «sigo sin ver el widget»). Si aparece, el
+                // problema es permisos de ubicación o proximidad; si no,
+                // falta el permiso de superposición.
+                Button(
+                    onClick = onTestWidget,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Text(text = stringResource(R.string.widget_test_button))
+                }
                 // Sin permiso de superposición el widget nunca aparece:
                 // avisar y dar acceso directo al ajuste del sistema
                 // (bug reportado por Alan 2026-11-29: el widget nunca
@@ -136,6 +150,13 @@ fun AlertasScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = onOpenAppSettings,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    ) {
+                        Text(text = stringResource(R.string.alertas_background_open_settings))
+                    }
                 }
             }
         }

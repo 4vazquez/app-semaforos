@@ -152,8 +152,12 @@ object MapCorrection {
      */
     const val DEDUP_RADIUS_METERS = 30.0
 
-    /** Máximo de semáforos nuevos que un usuario puede agregar por día. */
-    const val MAX_NEW_LIGHTS_PER_DAY = 5
+    /**
+     * Máximo de semáforos nuevos que un usuario puede agregar por día.
+     * Decisión de Alan (2026-11-29): 10 para colaboradores (Uber/DiDi)
+     * para que alcancen su cuota sin anuncios; el ADMIN no tiene tope.
+     */
+    const val MAX_NEW_LIGHTS_PER_DAY = 10
 }
 
 /**

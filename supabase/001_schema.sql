@@ -329,9 +329,10 @@ create trigger on_auth_user_created
   for each row execute function public.handle_new_user();
 
 -- Reglas al agregar un semáforo (servidor, no solo cliente — §6.7):
--- siempre UNVERIFIED salvo admin; tope 5 nuevos por usuario por día;
--- si ya existe uno a menos de 30 m, se rechaza (el cliente hace sync
--- sobre el existente en vez de duplicar).
+-- siempre UNVERIFIED salvo admin; tope 10 nuevos por usuario por día
+-- (el ADMIN no tiene tope, decisión de Alan 2026-11-29); si ya existe
+-- uno a menos de 30 m, se rechaza (el cliente hace sync sobre el
+-- existente en vez de duplicar).
 create or replace function public.enforce_new_light_rules()
 returns trigger
 language plpgsql
@@ -352,12 +353,14 @@ begin
   if new.status <> 'UNVERIFIED' and not public.is_admin() then
     new.status := 'UNVERIFIED';
   end if;
-  if new.reported_by is not null then
+  -- Tope diario: 10 semáforos nuevos por usuario por día. El ADMIN no
+  -- tiene tope (decisión de Alan 2026-11-29).
+  if new.reported_by is not null and not public.is_admin() then
     select count(*) into v_today_count
     from public.traffic_lights
     where reported_by = new.reported_by
       and created_at >= date_trunc('day', now());
-    if v_today_count >= 5 then
+    if v_today_count >= 10 then
       raise exception 'daily_cap_reached' using errcode = 'P0001';
     end if;
   end if;

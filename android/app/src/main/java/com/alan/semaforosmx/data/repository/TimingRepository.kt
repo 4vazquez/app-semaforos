@@ -53,6 +53,9 @@ interface TimingRepository {
      * [simulated] marca un reporte hecho con ubicación simulada (Plus
      * fake GPS): se guarda marcado pero no cuenta para la cuota ni el
      * ranking (SPEC §9).
+     *
+     * [bypassDailyCap] salta el tope diario de semáforos nuevos: solo
+     * para el ADMIN (decisión de Alan 2026-11-29: el dueño no tiene tope).
      */
     suspend fun reportNewLightAt(
         latitude: Double,
@@ -61,15 +64,17 @@ interface TimingRepository {
         gpsAccuracyMeters: Float,
         reportedAtMillis: Long = System.currentTimeMillis(),
         source: ReportSource = ReportSource.MANUAL_SYNC,
-        simulated: Boolean = false
+        simulated: Boolean = false,
+        bypassDailyCap: Boolean = false
     ): NewLightOutcome
 
     /**
      * ¿Puede este usuario agregar un semáforo nuevo hoy? (Tope diario:
-     * [MapCorrection.MAX_NEW_LIGHTS_PER_DAY] por usuario por día.)
+     * [MapCorrection.MAX_NEW_LIGHTS_PER_DAY] por usuario por día; el
+     * ADMIN no tiene tope, con [bypassDailyCap].)
      * La app consulta esto antes del flujo de toque prolongado en el mapa.
      */
-    suspend fun canSubmitNewLight(userId: String): Boolean
+    suspend fun canSubmitNewLight(userId: String, bypassDailyCap: Boolean = false): Boolean
 
     /**
      * «Ya no existe»: reporta que un semáforo fue retirado en la vida real.

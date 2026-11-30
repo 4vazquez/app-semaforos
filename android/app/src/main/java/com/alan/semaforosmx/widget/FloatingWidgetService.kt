@@ -116,6 +116,7 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         private const val TAG = "FloatingWidgetService"
         const val ACTION_START = "com.alan.semaforosmx.widget.START"
         const val ACTION_STOP = "com.alan.semaforosmx.widget.STOP"
+        const val ACTION_TEST_SHOW = "com.alan.semaforosmx.widget.TEST_SHOW"
         private const val NOTIFICATION_ID = 1
         private const val CHANNEL_ID = "semaforos_mx_widget"
         private const val PREFS = "semaforos_mx_prefs"
@@ -125,6 +126,9 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         /** Cuánto dura visible la leyenda transitoria del widget (ms).
          *  Decisión de Alan (2026-11-20): 1–2 s cuando mucho. */
         private const val STATUS_MESSAGE_MILLIS = 1500L
+
+        /** Cuánto dura visible el widget en la prueba manual (ms). */
+        private const val TEST_OVERLAY_MILLIS = 10_000L
 
         /** Mensajes del widget que son errores (leyenda roja, no verde). */
         private val ERROR_STATUS_RES_IDS = setOf(
@@ -189,6 +193,19 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         }
 
         /**
+         * Muestra el widget ~10 s para verificar que el overlay funciona
+         * (diagnóstico de Alan 2026-11-29: «sigo sin ver el widget»).
+         * Si el widget aparece, el overlay está bien y el problema es
+         * permisos de ubicación o proximidad; si no aparece, falta el
+         * permiso de superposición.
+         */
+        fun testShowOverlay(context: Context) {
+            val intent = Intent(context, FloatingWidgetService::class.java)
+                .setAction(ACTION_TEST_SHOW)
+            context.startForegroundService(intent)
+        }
+
+        /**
          * ¿La app está al frente? MainActivity lo actualiza en
          * onResume/onPause. El overlay nunca se muestra mientras la app
          * está abierta: dentro de la app está el menú; el widget trabaja
@@ -212,6 +229,20 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
 
     /** Modo prueba activo: ubicación y tiempos simulados, sin guardar nada. */
     private var isTestMode by mutableStateOf(false)
+
+    /**
+     * Prueba manual del widget activa (botón «Probar widget» en Alertas):
+     * el overlay se fuerza visible ~10 s aunque no haya semáforo cerca o
+     * la app esté al frente. Mientras dura, la lógica normal de
+     * visibilidad y el refresco de modo no lo tocan.
+     */
+    private var testOverlayActive = false
+    private var testOverlayJob: Job? = null
+    private var testSavedMode: WidgetMode? = null
+
+    /** Último estado «cerca/lejos» reflejado en la notificación (evita
+     *  re-notificar en cada fix GPS). */
+    private var lastNotifiedNearLight: Boolean? = null
 
     /**
      * Semáforo nuevo «armado» desde el widget (flujo de dos pasos):
@@ -372,6 +403,10 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                 stopSelf()
                 return START_NOT_STICKY
             }
+            ACTION_TEST_SHOW -> {
+                startWidget()
+                showTestOverlay()
+            }
             else -> startWidget()
         }
         return START_STICKY
@@ -411,6 +446,14 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         testSimulatedLocation = null
         previousTestLedState = null
         isTestMode = false
+        // Limpieza de la prueba manual del widget.
+        testOverlayJob?.cancel()
+        testOverlayJob = null
+        testOverlayActive = false
+        testSavedMode?.let { widgetMode = it }
+        testSavedMode = null
+        statusMessageResId = null
+        lastNotifiedNearLight = null
     }
 
     /**
@@ -425,6 +468,45 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         } else {
             detachOverlay()
         }
+    }
+
+    /**
+     * Prueba manual del widget (botón «Probar widget» en Alertas): fuerza
+     * el overlay visible ~10 s en modo completo, sin importar la
+     * proximidad ni si la app está al frente. Diagnóstico de Alan
+     * (2026-11-29): si el widget aparece aquí, el overlay funciona y el
+     * problema es permisos de ubicación o proximidad; si no aparece, falta
+     * el permiso de superposición (se avisa con Toast).
+     */
+    private fun showTestOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            showServiceToast(R.string.widget_test_no_permission)
+            return
+        }
+        testOverlayJob?.cancel()
+        testOverlayActive = true
+        testSavedMode = widgetMode
+        // Mostrar el widget completo (con botones) para que la prueba
+        // sea la experiencia real, no solo la píldora LED.
+        widgetMode = WidgetMode.FULL
+        statusMessageResId = R.string.widget_test_legend
+        statusIsError = false
+        attachOverlay()
+        testOverlayJob = scope.launch {
+            delay(TEST_OVERLAY_MILLIS)
+            endTestOverlay()
+        }
+    }
+
+    /** Termina la prueba manual: restaura el modo y quita el overlay.
+     *  Si hay un semáforo cerca de verdad, el próximo fix GPS lo vuelve
+     *  a mostrar por la vía normal. */
+    private fun endTestOverlay() {
+        testOverlayActive = false
+        testSavedMode?.let { widgetMode = it }
+        testSavedMode = null
+        statusMessageResId = null
+        detachOverlay()
     }
 
     private fun attachOverlay() {
@@ -551,6 +633,8 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
      * es raro y el tamaño cambia de todas formas).
      */
     private suspend fun refreshWidgetMode() {
+        // Durante la prueba manual el modo se forzó a FULL: no recalcular.
+        if (testOverlayActive) return
         // Sin login (con Supabase) no hay cuota que acreditar: solo LED.
         if (loginRequired()) {
             if (widgetMode != WidgetMode.LED_ONLY) {
@@ -736,24 +820,39 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             }
         }
 
+        // La notificación refleja si hay semáforo cerca: así el conductor
+        // confirma de un vistazo que el servicio vive y detecta (Alan
+        // 2026-11-29: «sigo sin ver el widget» — diagnóstico visible).
+        val nearNow = nearbyLight != null
+        if (nearNow != lastNotifiedNearLight) {
+            lastNotifiedNearLight = nearNow
+            withContext(Dispatchers.Main) {
+                val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                nm.notify(NOTIFICATION_ID, buildNotification())
+            }
+        }
+
         // Visibilidad del overlay (con histéresis): aparece a ≤ 150 m, se
         // oculta cuando no hay nada a ≤ 200 m, y entre 150 y 200 m se queda
         // como está. Corre en el hilo principal (WindowManager + Compose).
-        val distance = nearbyLight?.distanceToMeters(
-            location.latitude, location.longitude
-        )
-        val isVisible = overlayView != null
-        val shouldShow = when {
-            distance == null -> false
-            distance <= PROXIMITY_SHOW_RADIUS_METERS -> true
-            distance > PROXIMITY_HIDE_RADIUS_METERS -> false
-            else -> isVisible // Zona de histéresis: no cambiar.
-        }
-        if (shouldShow != isVisible) {
-            withContext(Dispatchers.Main) { applyOverlayVisibility(shouldShow) }
-        } else if (shouldShow && appInForeground) {
-            // La app se abrió mientras el widget estaba visible: ocultarlo.
-            withContext(Dispatchers.Main) { applyOverlayVisibility(false) }
+        // Durante la prueba manual el overlay se fuerza visible: no tocarlo.
+        if (!testOverlayActive) {
+            val distance = nearbyLight?.distanceToMeters(
+                location.latitude, location.longitude
+            )
+            val isVisible = overlayView != null
+            val shouldShow = when {
+                distance == null -> false
+                distance <= PROXIMITY_SHOW_RADIUS_METERS -> true
+                distance > PROXIMITY_HIDE_RADIUS_METERS -> false
+                else -> isVisible // Zona de histéresis: no cambiar.
+            }
+            if (shouldShow != isVisible) {
+                withContext(Dispatchers.Main) { applyOverlayVisibility(shouldShow) }
+            } else if (shouldShow && appInForeground) {
+                // La app se abrió mientras el widget estaba visible: ocultarlo.
+                withContext(Dispatchers.Main) { applyOverlayVisibility(false) }
+            }
         }
     }
 
@@ -790,7 +889,8 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                 }
                 // Si la app se abrió, el overlay se oculta (el menú está
                 // dentro de la app; el widget trabaja cuando está cerrada).
-                if (appInForeground && overlayView != null) {
+                // Excepción: la prueba manual lo fuerza visible ~10 s.
+                if (appInForeground && overlayView != null && !testOverlayActive) {
                     detachOverlay()
                 }
                 delay(1_000L)
@@ -1244,7 +1344,9 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                     pending.latitude, pending.longitude, uid, pending.accuracyMeters,
                     reportedAtMillis = greenAtMillis,
                     source = source,
-                    simulated = pending.simulated
+                    simulated = pending.simulated,
+                    // El ADMIN no tiene tope diario (Alan, 2026-11-29).
+                    bypassDailyCap = isAdmin()
                 )
                 if ((result.status == NewLightStatus.CREATED ||
                         result.status == NewLightStatus.CONFIRMED_EXISTING) &&
@@ -1392,7 +1494,12 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         )
         return Notification.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.widget_running))
-            .setContentText(getString(R.string.widget_tap_to_open))
+            .setContentText(
+                getString(
+                    if (nearbyLight != null) R.string.widget_near_light
+                    else R.string.widget_searching
+                )
+            )
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(pending)
             .build()

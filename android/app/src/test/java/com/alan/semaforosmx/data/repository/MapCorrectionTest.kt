@@ -150,23 +150,29 @@ class MapCorrectionTest {
     }
 
     @Test
-    fun `tope diario de cinco semaforos nuevos`() = runBlocking {
+    fun `tope diario de diez semaforos nuevos`() = runBlocking {
         val repo = InMemoryTimingRepository()
-        // 5 ubicaciones separadas por ~111 m (fuera del radio de deduplicación).
+        // 10 ubicaciones separadas por ~111 m (fuera del radio de deduplicación).
         // Nota: los syncs internos de estos reportes pueden ser rechazados por
-        // el anti-salto (5 ubicaciones en milisegundos), pero la creación del
+        // el anti-salto (10 ubicaciones en milisegundos), pero la creación del
         // semáforo y el tope diario no dependen de eso.
-        repeat(5) { i ->
+        repeat(10) { i ->
             val outcome = repo.reportNewLightAt(
                 25.6866 + i * 0.001, -100.3161, "user-a", 10f
             )
             assertEquals(NewLightStatus.CREATED, outcome.status)
         }
-        val sixth = repo.reportNewLightAt(25.6866 + 5 * 0.001, -100.3161, "user-a", 10f)
-        assertEquals(NewLightStatus.DAILY_CAP_REACHED, sixth.status)
+        val eleventh = repo.reportNewLightAt(25.6866 + 10 * 0.001, -100.3161, "user-a", 10f)
+        assertEquals(NewLightStatus.DAILY_CAP_REACHED, eleventh.status)
         assertFalse(repo.canSubmitNewLight("user-a"))
         // Otro usuario sí puede (el tope es por usuario).
         assertTrue(repo.canSubmitNewLight("user-b"))
+        // El ADMIN no tiene tope (bypassDailyCap).
+        assertTrue(repo.canSubmitNewLight("user-a", bypassDailyCap = true))
+        val adminOutcome = repo.reportNewLightAt(
+            25.6866 + 11 * 0.001, -100.3161, "user-a", 10f, bypassDailyCap = true
+        )
+        assertEquals(NewLightStatus.CREATED, adminOutcome.status)
     }
 
     @Test

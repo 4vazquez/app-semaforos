@@ -24,6 +24,11 @@
     <string name="widget_opacity">Opacidad del widget</string>
     <string name="widget_running">Vía Verde está activo</string>
     <string name="widget_tap_to_open">Toca para abrir la app</string>
+    <string name="widget_searching">Buscando semáforos cerca…</string>
+    <string name="widget_near_light">Semáforo cerca: el widget está activo</string>
+    <string name="widget_test_button">Probar widget</string>
+    <string name="widget_test_legend">Prueba: así se verá el widget</string>
+    <string name="widget_test_no_permission">Sin permiso de superposición el widget no puede aparecer. Otórgalo en Alertas.</string>
 
     <string name="countdown_to_green">Verde en %1$d s</string>
     <string name="green_now">¡Verde!</string>
@@ -122,6 +127,7 @@
     <string name="background_location_allow">Continuar</string>
     <string name="background_location_later">Ahora no</string>
     <string name="alertas_background_hint">El widget necesita «Ubicación todo el tiempo» para detectar semáforos con la app cerrada. Actívala en Ajustes del teléfono → Apps → Vía Verde → Permisos → Ubicación.</string>
+    <string name="alertas_background_open_settings">Abrir ajustes de permisos</string>
     <string name="alertas_mode_title">Tu modo de widget</string>
     <string name="alertas_mode_full">Widget completo</string>
     <string name="alertas_mode_full_body">Eres Colaborador: botones «Sync verde» y «Aquí hay un semáforo» + control de opacidad.</string>
@@ -205,7 +211,7 @@
     <string name="aqui_hay_hint">¿El semáforo no está en el mapa? Presiona el botón naranja</string>
     <string name="light_confirmed">Semáforo confirmado. Gracias por tu reporte.</string>
     <string name="already_reported">Este semáforo ya se envió a revisión, ¡manda otro!</string>
-    <string name="daily_cap_reached">Llegaste al límite de 5 semáforos nuevos por día</string>
+    <string name="daily_cap_reached">Llegaste al límite de 10 semáforos nuevos por día</string>
     <string name="ya_no_existe">¿Ya no existe?</string>
     <string name="report_removed">Reportar que ya no existe</string>
     <string name="removal_reported">Gracias. %1$d de 3 conductores han reportado que ya no existe.</string>

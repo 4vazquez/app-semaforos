@@ -151,7 +151,8 @@ documento se construye sobre ese borrador.
   preciso), detección de ubicación simulada, rechazo de saltos imposibles,
   cruce con el sensor de movimiento, una cuenta por dispositivo, reputación
   (trust) por usuario, semáforos nuevos UNVERIFIED (grises, sin alertas) y
-  tope de 5 semáforos nuevos por usuario por día.
+  tope de 10 semáforos nuevos por usuario por día (el ADMIN no tiene
+  tope, decisión de Alan 2026-11-29).
 - Detección pasiva de arranque (acelerómetro/GPS) conectada al widget: el
   arranque solo cuenta como reporte dentro de la ventana de verde ± 15 s.
 - Monetización en tres niveles: Gratis (con banner), Colaborador (gratis y
@@ -315,7 +316,8 @@ El conductor está detenido en un semáforo que la app no conoce:
 5. **Anti-spam:** un usuario solo puede reportar cada semáforo **una vez**
    (para siempre). Si lo intenta de nuevo, ve: «Este semáforo ya se envió
    a revisión, ¡manda otro!».
-6. **Tope diario:** máximo **5 semáforos nuevos por usuario por día**.
+6. **Tope diario:** máximo **10 semáforos nuevos por usuario por día**
+   (el ADMIN no tiene tope, decisión de Alan 2026-11-29).
 7. Alternativa sin sync: toque prolongado en el mapa → «Agregar semáforo
    aquí» (mismo estado UNVERIFIED, mismo tope diario, sin reporte de
    tiempo; la ubicación es el punto tocado, no el GPS).
@@ -520,7 +522,7 @@ salta con una app modificada):
 | 5 | **Una cuenta por dispositivo:** el ID de usuario se deriva del ANDROID_ID con hash SHA-256 (el ID crudo nunca sale del teléfono). Reinstalar recupera el mismo ID. Los reportes del mismo dispositivo nunca cuentan como confirmaciones independientes | `UserIdentity` |
 | 6 | **Reputación (trust):** cada usuario tiene una confianza 0.1–1.0 que empieza neutral (0.5). Los reportes confirmados por la multitud suben (+0.03); los rechazados como atípicos bajan (−0.05). La agregación pondera por confianza (§6.4). El mínimo es 0.1, no 0: cualquiera puede recuperarse | `UserTrust` + `TimingAggregator` (mediana ponderada) + ajuste en el repositorio |
 | 7 | **Semáforos nuevos UNVERIFIED:** todo semáforo agregado por un usuario empieza gris y **sin alertas** hasta que 3 conductores distintos lo confirmen | `LightStatus.UNVERIFIED`; el widget solo sirve alertas de VERIFIED |
-| 8 | **Tope diario:** máximo **5 semáforos nuevos por usuario por día** (botón y toque prolongado comparten el contador) | `MapCorrection.MAX_NEW_LIGHTS_PER_DAY` + `canSubmitNewLight()` |
+| 8 | **Tope diario:** máximo **10 semáforos nuevos por usuario por día** (botón y toque prolongado comparten el contador; el ADMIN no tiene tope) | `MapCorrection.MAX_NEW_LIGHTS_PER_DAY` + `canSubmitNewLight()` + trigger `enforce_new_light_rules()` (migración 012) |
 | 9 | **Un reporte de corrección por semáforo por usuario:** agregar o reportar retirado el mismo semáforo solo se puede una vez, para siempre. Al reintentarlo: «Este semáforo ya se envió a revisión, ¡manda otro!» | `reportedBy` en el semáforo + `removal_reports` por usuario |
 | 10 | **Cuota por semáforos distintos:** el Colaborador requiere 20 semáforos distintos al mes, no 20 reportes (§6.5). Los syncs de tiempo siguen siendo ilimitados | `user_contributions.light_ids` |
 

@@ -117,7 +117,9 @@ class SupabaseTimingRepository(
         return unverified
     }
 
-    override suspend fun canSubmitNewLight(userId: String): Boolean {
+    override suspend fun canSubmitNewLight(userId: String, bypassDailyCap: Boolean): Boolean {
+        // El ADMIN no tiene tope diario (decisión de Alan 2026-11-29).
+        if (bypassDailyCap) return true
         // Cuenta los semáforos que este usuario agregó hoy. En v1 un
         // trigger de base de datos hace cumplir el tope aunque el cliente
         // no lo respete. Si la consulta falla se permite el intento
@@ -135,7 +137,8 @@ class SupabaseTimingRepository(
         gpsAccuracyMeters: Float,
         reportedAtMillis: Long,
         source: ReportSource,
-        simulated: Boolean
+        simulated: Boolean,
+        bypassDailyCap: Boolean
     ): NewLightOutcome {
         // El reporte de tiempo va con el momento del verde: en el flujo
         // manual es «ahora»; en la detección pasiva es el instante del
@@ -170,7 +173,7 @@ class SupabaseTimingRepository(
             )
             return NewLightOutcome(existing, NewLightStatus.CONFIRMED_EXISTING)
         }
-        if (!canSubmitNewLight(userId)) {
+        if (!canSubmitNewLight(userId, bypassDailyCap)) {
             return NewLightOutcome(null, NewLightStatus.DAILY_CAP_REACHED)
         }
         val light = addLight(
