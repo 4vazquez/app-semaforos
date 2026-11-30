@@ -17,6 +17,7 @@
     <string name="sync_verde">Sync verde</string>
     <string name="sync_verde_hint">Presiona cuando el semáforo cambie a verde</string>
     <string name="sync_recorded">Sync registrado, gracias</string>
+    <string name="confirm_light_button">Confirmar semáforo</string>
     <string name="no_light_nearby">No hay semáforo registrado cerca</string>
 
     <string name="widget_activate">Activar widget flotante</string>

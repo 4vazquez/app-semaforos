@@ -123,6 +123,10 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         private const val CHANNEL_ID = "semaforos_mx_widget"
         private const val PREFS = "semaforos_mx_prefs"
         private const val PREF_OPACITY = "widget_opacity"
+        private const val PREF_CONFIRMED_LIGHTS = "confirmed_light_ids"
+
+        /** Tope de semáforos confirmados con el chip que se persisten. */
+        private const val MAX_CONFIRMED_LIGHT_IDS = 200
         private const val PREF_VIBRATION = "vibration_enabled"
 
         /** Cuánto dura visible la leyenda transitoria del widget (ms).
@@ -314,6 +318,15 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
     private var nearestLight: TrafficLight? = null
     /** Semáforo verificado más cercano dentro del radio de proximidad. */
     private var nearbyLight: TrafficLight? = null
+    /**
+     * Semáforo sin confirmar (UNVERIFIED) más cercano dentro del radio de
+     * proximidad: candidato para el chip «Confirmar semáforo».
+     */
+    private var unverifiedLight by mutableStateOf<TrafficLight?>(null)
+    /** Chip «Confirmar semáforo» visible (lo recalcula el ticker cada segundo). */
+    private var showConfirmChip by mutableStateOf(false)
+    /** Semáforos que ESTE usuario ya confirmó con el chip (no volver a ofrecer). */
+    private var confirmedLightIds: MutableSet<String> = mutableSetOf()
     private var lastAlertedLightId: String? = null
     /** Último reporte pasivo: (semáforo, momento). Evita duplicados. */
     private var lastPassiveReport: Pair<String, Long>? = null
@@ -398,6 +411,10 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         opacity = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getFloat(PREF_OPACITY, 0.9f)
+        // Semáforos ya confirmados con el chip: no volver a ofrecerlos.
+        confirmedLightIds = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(PREF_CONFIRMED_LIGHTS, emptySet())
+            ?.toMutableSet() ?: mutableSetOf()
         getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(testModePrefsListener)
     }
@@ -540,6 +557,8 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                     statusMessageResId = statusMessageResId,
                     statusIsError = statusIsError,
                     showAskButton = nearbyLight != null && isStoppedState && !isTestMode,
+                    showConfirmChip = showConfirmChip,
+                    onConfirmLight = { onConfirmLightPressed() },
                     chatOpen = chatOpen,
                     lightChat = lightChat,
                     chatUserId = currentUserId(),
@@ -807,9 +826,10 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
     private suspend fun updateNearestLight(location: Location) {
         // Solo semáforos VERIFICADOS sirven alertas: los UNVERIFIED (grises)
         // no tienen datos de confianza todavía.
-        val verifiedNear = RepositoryProvider.repository.lightsNear(
+        val allNear = RepositoryProvider.repository.lightsNear(
             location.latitude, location.longitude, PROXIMITY_HIDE_RADIUS_METERS
-        ).filter { it.status == LightStatus.VERIFIED }
+        )
+        val verifiedNear = allNear.filter { it.status == LightStatus.VERIFIED }
         nearbyLight = verifiedNear.minByOrNull {
             it.distanceToMeters(location.latitude, location.longitude)
         }
@@ -820,6 +840,13 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                 it.distanceToMeters(location.latitude, location.longitude) <=
                     DETECTION_RADIUS_METERS
             }
+            .minByOrNull {
+                it.distanceToMeters(location.latitude, location.longitude)
+            }
+        // Semáforo sin confirmar (UNVERIFIED) más cercano: candidato para
+        // el chip «Confirmar semáforo» (pedido de Alan 2026-11-30).
+        unverifiedLight = allNear
+            .filter { it.status == LightStatus.UNVERIFIED }
             .minByOrNull {
                 it.distanceToMeters(location.latitude, location.longitude)
             }
@@ -858,11 +885,22 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             val distance = nearbyLight?.distanceToMeters(
                 location.latitude, location.longitude
             )
+            val unverifiedDistance = unverifiedLight?.distanceToMeters(
+                location.latitude, location.longitude
+            )
             val isVisible = overlayView != null
+            // El widget también aparece junto a un semáforo SIN confirmar
+            // cuando el conductor está DETENIDO: ahí vive el chip
+            // «Confirmar semáforo» (pedido de Alan 2026-11-30).
+            val nearUnverifiedStopped = unverifiedDistance != null &&
+                unverifiedDistance <= PROXIMITY_SHOW_RADIUS_METERS &&
+                isStoppedState && !isTestMode
             val shouldShow = when {
-                distance == null -> false
-                distance <= PROXIMITY_SHOW_RADIUS_METERS -> true
-                distance > PROXIMITY_HIDE_RADIUS_METERS -> false
+                distance == null && unverifiedDistance == null -> false
+                distance != null && distance <= PROXIMITY_SHOW_RADIUS_METERS -> true
+                nearUnverifiedStopped -> true
+                distance == null && unverifiedDistance != null -> false
+                distance != null && distance > PROXIMITY_HIDE_RADIUS_METERS -> false
                 else -> isVisible // Zona de histéresis: no cambiar.
             }
             if (shouldShow != isVisible) {
@@ -903,6 +941,23 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                     // Espejo observable de «detenido» para el botón de
                     // mensajería (solo se puede preguntar/responder parado).
                     isStoppedState = movementDetector.isStopped
+                    // Chip «Confirmar semáforo»: detenido a ≤100 m de un
+                    // semáforo sin confirmar que este usuario no haya
+                    // confirmado ya (pedido de Alan 2026-11-30).
+                    val chipLight = unverifiedLight
+                    val chipLocation = lastLocation
+                    val chipDistance = if (chipLight != null && chipLocation != null) {
+                        chipLight.distanceToMeters(
+                            chipLocation.latitude, chipLocation.longitude
+                        )
+                    } else null
+                    showConfirmChip = ConfirmChipPolicy.shouldShow(
+                        unverifiedDistanceMeters = chipDistance,
+                        isStopped = isStoppedState,
+                        isTestMode = isTestMode,
+                        alreadyConfirmed = chipLight != null &&
+                            chipLight.id in confirmedLightIds
+                    )
                     // Con el panel de mensajería abierto, refrescar las
                     // respuestas de otros conductores cada ~10 s.
                     if (chatOpen && ++ticksSinceChatRefresh >= CHAT_REFRESH_TICKS) {
@@ -1123,6 +1178,105 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             // Confirmación visible del sync (igual que en el Mapa).
             showServiceToast(R.string.sync_recorded)
         }
+    }
+
+    /**
+     * El conductor presionó «Confirmar semáforo»: está detenido junto a un
+     * semáforo UNVERIFIED (gris) y lo confirma con un toque. Un reporte de
+     * tiempo aceptado cuenta como confirmación (SPEC §4.4 punto 4: con 3
+     * conductores distintos el semáforo pasa a VERIFIED). Mismo flujo de
+     * validación que SYNC VERDE (GPS, anti-abuso, cuota Colaborador).
+     */
+    private fun onConfirmLightPressed() {
+        // El usuario debe sentir el clic (pedido de Alan 2026-11-29).
+        vibrateClick()
+        // En modo prueba los botones no guardan nada (doble protección).
+        if (isTestMode) {
+            showServiceToast(R.string.test_mode_no_save)
+            return
+        }
+        // Confirmar exige login con Supabase (SPEC §4.7), como el sync.
+        if (loginRequired()) {
+            promptLogin()
+            return
+        }
+        scope.launch {
+            val light = unverifiedLight ?: return@launch
+            val location = lastLocation
+            if (location == null) {
+                showServiceToast(R.string.no_gps_fix)
+                return@launch
+            }
+            val uid = currentUserId()
+            if (uid == null) {
+                promptLogin()
+                return@launch
+            }
+            val allowMock = com.alan.semaforosmx.data.PlusPrefs.isFakeGpsEnabled(
+                this@FloatingWidgetService, isAdmin()
+            )
+            val check = GpsVerification.check(
+                location, light.latitude, light.longitude,
+                bypassAntiAbuse = isAdmin(),
+                allowMock = allowMock
+            )
+            if (check != GpsVerification.Check.OK) {
+                showServiceToast(GpsVerification.messageRes(check))
+                return@launch
+            }
+            // Reporte con ubicación simulada (Plus fake GPS): se guarda
+            // marcado para uso personal, sin contar para la cuota.
+            val simulated = allowMock && location.isFromMockProvider
+            if (!isAdmin() && !simulated && isSuspiciousJump()) {
+                showServiceToast(R.string.report_rejected)
+                return@launch
+            }
+            val accepted = withContext(Dispatchers.IO) {
+                val repo = RepositoryProvider.repository
+                val ok = repo.submitReport(
+                    TimingReport(
+                        lightId = light.id,
+                        reportedAtMillis = System.currentTimeMillis(),
+                        hourSlot = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
+                        dayType = InMemoryTimingRepository.currentDayType(),
+                        source = ReportSource.MANUAL_SYNC,
+                        gpsAccuracyMeters = location.accuracy,
+                        latitude = location.latitude,
+                        longitude = location.longitude,
+                        userId = uid,
+                        simulated = simulated
+                    )
+                )
+                if (ok && !simulated) {
+                    repo.recordContribution(
+                        uid, InMemoryTimingRepository.currentMonth(), light.id
+                    )
+                }
+                ok
+            }
+            if (!accepted) {
+                showServiceToast(R.string.report_rejected)
+                return@launch
+            }
+            // El chip no vuelve a aparecer para este semáforo.
+            confirmedLightIds.add(light.id)
+            persistConfirmedLightIds()
+            // Feedback visible + vibración de éxito (leyenda del widget).
+            showServiceToast(R.string.light_confirmed)
+            // El aporte puede haber completado la cuota Colaborador: el
+            // widget pasa a completo sin esperar el re-chequeo de 30 s.
+            refreshWidgetMode()
+        }
+    }
+
+    /** Persiste los semáforos confirmados con el chip (con tope de tamaño). */
+    private fun persistConfirmedLightIds() {
+        if (confirmedLightIds.size > MAX_CONFIRMED_LIGHT_IDS) {
+            val excess = confirmedLightIds.size - MAX_CONFIRMED_LIGHT_IDS
+            confirmedLightIds = confirmedLightIds.drop(excess).toMutableSet()
+        }
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putStringSet(PREF_CONFIRMED_LIGHTS, confirmedLightIds.toSet()).apply()
     }
 
     /**

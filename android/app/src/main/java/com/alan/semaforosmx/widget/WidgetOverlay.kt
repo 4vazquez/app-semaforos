@@ -107,6 +107,8 @@ fun WidgetOverlay(
     statusMessageResId: Int? = null,
     statusIsError: Boolean = false,
     showAskButton: Boolean = false,
+    showConfirmChip: Boolean = false,
+    onConfirmLight: () -> Unit = {},
     chatOpen: Boolean = false,
     lightChat: LightChat? = null,
     chatUserId: String? = null,
@@ -131,6 +133,8 @@ fun WidgetOverlay(
             statusMessageResId = statusMessageResId,
             statusIsError = statusIsError,
             showAskButton = showAskButton,
+            showConfirmChip = showConfirmChip,
+            onConfirmLight = onConfirmLight,
             chatOpen = chatOpen,
             lightChat = lightChat,
             chatUserId = chatUserId,
@@ -230,6 +234,8 @@ private fun FullWidgetOverlay(
     statusMessageResId: Int? = null,
     statusIsError: Boolean = false,
     showAskButton: Boolean = false,
+    showConfirmChip: Boolean = false,
+    onConfirmLight: () -> Unit = {},
     chatOpen: Boolean = false,
     lightChat: LightChat? = null,
     chatUserId: String? = null,
@@ -365,9 +371,29 @@ private fun FullWidgetOverlay(
                         )
                     }
 
-                    // Mensajería ligera: solo detenido en un semáforo
-                    // verificado cercano (el servicio decide cuándo).
-                    if (showAskButton) {
+                    // Confirmación de semáforo sin confirmar: solo
+                    // detenido a ≤100 m de un UNVERIFIED (el servicio
+                    // decide). Tiene prioridad sobre «¿Ahí hay algo?»:
+                    // confirmar es más valioso y ocupa el mismo espacio.
+                    if (showConfirmChip) {
+                        PressScaleButton(
+                            onClick = onConfirmLight,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF2E7D32),
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.confirm_light_button),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    } else if (showAskButton) {
                         PressScaleButton(
                             onClick = onAsk,
                             colors = ButtonDefaults.buttonColors(

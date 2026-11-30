@@ -321,6 +321,33 @@ El conductor está detenido en un semáforo que la app no conoce:
 7. Alternativa sin sync: toque prolongado en el mapa → «Agregar semáforo
    aquí» (mismo estado UNVERIFIED, mismo tope diario, sin reporte de
    tiempo; la ubicación es el punto tocado, no el GPS).
+8. **Chip «Confirmar semáforo» en el widget (v1.1.24, pedido de Alan
+   2026-11-30):** cuando el conductor está detenido a ≤100 m de un
+   semáforo UNVERIFIED, el widget muestra un botón «Confirmar semáforo»
+   (no invasivo: solo detenido, sin sonido ni vibración). Un toque
+   registra un reporte de tiempo sobre ese semáforo, que cuenta como
+   confirmación (punto 4). El chip no vuelve a aparecer para ese
+   semáforo a ese usuario. El widget también aparece junto a un
+   semáforo sin confirmar cuando el conductor está detenido (≤150 m),
+   para que el chip sea alcanzable.
+
+### 4.4 bis. Verificación automática de reportes (decisión de Alan 2026-11-30)
+Cuando llega un semáforo nuevo en estado UNVERIFIED, una verificación
+automática (cron cada 3 h, job `via-verde-light-verification`) lo revisa
+sin esperar a los 3 conductores del punto 4:
+1. **Google Street View es decisivo:** se examina la ubicación reportada
+   en Street View y el semáforo se coloca en su esquina correcta
+   (coordenadas de la esquina, no el pin GPS crudo).
+2. **Waze es confirmación de apoyo:** se revisa el mapa de Waze en esa
+   ubicación; que Waze no muestre semáforo NO desmiente el reporte
+   (Waze normalmente no dibuja semáforos), solo Street View decide.
+3. Si Street View confirma el semáforo, se promueve a **VERIFIED** con
+   las coordenadas corregidas y entra a operación (con alertas). Si no
+   lo confirma, queda UNVERIFIED; los casos sin determinar se avisan a
+   Alan para revisión manual.
+4. No recolecta datos nuevos ni cambia términos: los Términos ya cubren
+   datos crowdsourced sin garantía; promover a VERIFIED solo habilita
+   las alertas bajo esos mismos avisos.
 
 ### 4.5 Reportar un semáforo que ya no existe («Ya no existe»)
 La app muestra un semáforo que fue retirado en la vida real:
