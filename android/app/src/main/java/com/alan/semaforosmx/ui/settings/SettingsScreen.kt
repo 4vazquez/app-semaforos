@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -37,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,8 +61,13 @@ import androidx.compose.ui.unit.dp
 import com.alan.semaforosmx.BuildConfig
 import com.alan.semaforosmx.R
 import com.alan.semaforosmx.data.PlusPrefs
+import com.alan.semaforosmx.data.UserIdentity
+import com.alan.semaforosmx.data.VerificationCardPolicy
+import com.alan.semaforosmx.data.VerificationCardState
 import com.alan.semaforosmx.data.auth.AuthState
 import com.alan.semaforosmx.data.auth.UserRole
+import com.alan.semaforosmx.data.model.VerificationStatus
+import com.alan.semaforosmx.data.repository.RepositoryProvider
 import com.alan.semaforosmx.ui.contact.ContactEmail
 import com.alan.semaforosmx.ui.map.VehicleIcons
 import com.alan.semaforosmx.ui.map.VehiclePrefs
@@ -133,6 +140,28 @@ fun SettingsScreen(
 
     /** El Modo prueba lo ve el Admin con login o quien desbloqueó las opciones. */
     val showDevOptions = devUnlocked || authState.isAdmin
+
+    // Tarjeta de verificación consciente del estado (SPEC §6.9): refleja
+    // la solicitud más reciente del usuario en vez de invitar siempre a
+    // verificar. Sin usuario o si la consulta falla, cae a la invitación.
+    val repoUserId: String? = if (RepositoryProvider.useSupabase) {
+        authState.user?.id
+    } else {
+        UserIdentity.get(context)
+    }
+    var latestVerificationStatus by remember { mutableStateOf<VerificationStatus?>(null) }
+    LaunchedEffect(repoUserId) {
+        val uid = repoUserId
+        if (uid == null) {
+            latestVerificationStatus = null
+            return@LaunchedEffect
+        }
+        val latest = runCatching {
+            RepositoryProvider.verification.myRequests(uid).firstOrNull()
+        }.getOrNull() ?: return@LaunchedEffect
+        latestVerificationStatus = latest.status
+    }
+    val verificationCardState = VerificationCardPolicy.cardState(latestVerificationStatus)
 
     /** Copia el correo de contacto y confirma con un aviso. */
     fun copyEmail() {
@@ -326,28 +355,82 @@ fun SettingsScreen(
             }
         }
 
-        // Verificación de conductor (sello Colaborador, SPEC §6.9).
-        Card(
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                Text(
-                    text = stringResource(R.string.verification_settings_title),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.verification_settings_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedButton(
-                    onClick = onVerificationClick,
+        // Verificación de conductor (SPEC §6.9): la tarjeta refleja el
+        // estado real de la solicitud (Verificado / En revisión /
+        // invitación), no invita siempre a verificar.
+        when (verificationCardState) {
+            VerificationCardState.VERIFIED -> {
+                Card(
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onVerificationClick() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Verified,
+                            contentDescription = null,
+                            tint = Color(0xFF2E9E5B),
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.verification_approved),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                }
+            }
+
+            VerificationCardState.PENDING -> {
+                Card(
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onVerificationClick() }
+                ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Text(
+                            text = stringResource(R.string.verification_pending),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.verification_pending_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            VerificationCardState.INVITATION -> {
+                Card(
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(text = stringResource(R.string.verification_settings_button))
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Text(
+                            text = stringResource(R.string.verification_settings_title),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.verification_settings_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = onVerificationClick,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(text = stringResource(R.string.verification_settings_button))
+                        }
+                    }
                 }
             }
         }

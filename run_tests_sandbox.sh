@@ -37,4 +37,5 @@ java -cp "$CP" org.junit.runner.JUnitCore \
   com.alan.semaforosmx.data.repository.PlusSimulatedTest \
   com.alan.semaforosmx.widget.ConfirmChipPolicyTest \
   com.alan.semaforosmx.data.TestLocationPolicyTest \
-  com.alan.semaforosmx.data.VerificationNoticePolicyTest
+  com.alan.semaforosmx.data.VerificationNoticePolicyTest \
+  com.alan.semaforosmx.data.VerificationCardPolicyTest

@@ -85,7 +85,7 @@
 
     <!-- Verificación de conductor (sello Colaborador, SPEC §6.9). -->
     <string name="verification_title">Verificación de conductor</string>
-    <string name="verification_intro">Sube una foto de tu licencia de chofer (tipo C o D en Nuevo León) para obtener el sello de conductor verificado.</string>
+    <string name="verification_intro">Sube una foto de tu licencia de chofer (tipo C o D en Nuevo León) para verificarte como conductor.</string>
     <string name="verification_license_type">Tipo de licencia</string>
     <string name="verification_pick_photo">Seleccionar foto de la licencia</string>
     <string name="verification_photo_ready">Foto lista — tocar para cambiar</string>
@@ -107,7 +107,7 @@
     <string name="verification_close">Cerrar</string>
     <string name="verification_submitted_on">Enviada el %1$s</string>
     <string name="verification_settings_title">Verificación de conductor</string>
-    <string name="verification_settings_body">Sube tu licencia de chofer y obtén el sello de conductor verificado.</string>
+    <string name="verification_settings_body">Sube tu licencia de chofer para verificarte como conductor.</string>
     <string name="verification_settings_button">Verificar mi licencia</string>
 
     <!-- Plus (SPEC §9): sin anuncios + ubicación simulada. -->

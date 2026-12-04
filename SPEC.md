@@ -687,6 +687,15 @@ aportan de forma regular.
    en Storage es un paso manual obligatorio del admin, no automático.
    Si el archivo no se borra, la app estaría afirmando algo falso
    (LFPDPPP).
+   Desde v1.1.28, la tarjeta de «Verificación de conductor» en
+   Ajustes es consciente del estado (lógica pura `VerificationCardPolicy`,
+   probada con JUnit): si la solicitud más reciente está aprobada muestra
+   solo un estado compacto («¡Verificado!» con palomita verde, sin leyenda
+   permanente ni botón; tocar abre la pantalla de verificación); si está
+   pendiente muestra «En revisión» con su texto; si no hay solicitud o la
+   última fue rechazada muestra la invitación a verificar. El texto de la
+   tarjeta y de la introducción del formulario ya no menciona el «sello»
+   (la leyenda permanente se eliminó en v1.1.27).
 
 ### 6.10 Ranking semanal de Colaboradores (diseño aprobado por Alan el 19 nov 2026)
 
