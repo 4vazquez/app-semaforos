@@ -41,6 +41,8 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.alan.semaforosmx.MainActivity
 import com.alan.semaforosmx.R
 import com.alan.semaforosmx.ads.AdsManager
+import com.alan.semaforosmx.data.TestLocationPolicy
+import com.alan.semaforosmx.data.TestLocationPrefs
 import com.alan.semaforosmx.data.UserIdentity
 import com.alan.semaforosmx.data.auth.AuthManager
 import com.alan.semaforosmx.data.auth.UserRole
@@ -247,6 +249,15 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
     private var isTestMode by mutableStateOf(false)
 
     /**
+     * Ubicación de prueba activa (fake GPS fijada desde el mapa): el
+     * servicio usa ese punto como si fuera el GPS, con datos reales de
+     * tiempos (a diferencia del modo prueba, que usa un ciclo sintético).
+     * Los reportes desde aquí van marcados como simulados.
+     */
+    private var testLocationActive by mutableStateOf(false)
+    private var testLocationPoint: Pair<Double, Double>? = null
+
+    /**
      * Prueba manual del widget activa (botón «Probar widget» en Alertas):
      * el overlay se fuerza visible ~10 s aunque no haya semáforo cerca o
      * la app esté al frente. Mientras dura, la lógica normal de
@@ -310,6 +321,16 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             if (key == TEST_MODE_PREF_KEY) {
                 scope.launch { applyTestMode(prefs.getBoolean(TEST_MODE_PREF_KEY, false)) }
             }
+        }
+
+    /**
+     * La ubicación de prueba se fija desde el mapa (otra pantalla, mismo
+     * proceso): este listener la aplica en cuanto cambia, sin reiniciar
+     * el servicio.
+     */
+    private val testLocationPrefsListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            scope.launch { refreshTestLocationState() }
         }
 
     // SupervisorJob (no Job): si una corrutina hija falla (p. ej. una
@@ -398,10 +419,10 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             previousLocation = lastLocation
             lastLocation = location
             // En modo prueba el GPS real no mueve el widget: la ubicación
-            // simulada alimenta la misma ruta de proximidad. El fix real
-            // sí se guarda (sirve de referencia al elegir el semáforo de
-            // prueba y al volver al GPS al apagar el modo).
-            if (!isTestMode) {
+            // simulada alimenta la misma ruta de proximidad. Con ubicación
+            // de prueba activa pasa lo mismo: el punto fijado manda y el
+            // GPS real solo se guarda como referencia.
+            if (!isTestMode && !testLocationActive) {
                 scope.launch(Dispatchers.IO) { updateNearestLight(location) }
             }
         }
@@ -430,6 +451,8 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             ?.toMutableSet() ?: mutableSetOf()
         getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(testModePrefsListener)
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(testLocationPrefsListener)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -466,6 +489,8 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         ) {
             scope.launch { applyTestMode(true) }
         }
+        // Si hay una ubicación de prueba fijada, aplicarla al arrancar.
+        scope.launch { refreshTestLocationState() }
         startTicker()
     }
 
@@ -602,6 +627,9 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                     opacity = opacity,
                     mode = widgetMode,
                     isTestMode = isTestMode,
+                    // La insignia PRUEBA se ve también con ubicación de
+                    // prueba activa (los botones sí funcionan ahí).
+                    showTestBadge = isTestMode || testLocationActive,
                     readyToSync = readyToSync,
                     statusMessageResId = statusMessageResId,
                     statusIsError = statusIsError,
@@ -806,6 +834,50 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
      * [onVehicleStarted], así que ningún dato de prueba toca el
      * repositorio real.
      */
+    /**
+     * Aplica la ubicación de prueba fijada desde el mapa: si está activa
+     * y el usuario puede usarla (ADMIN o Plus+fakeGPS), el servicio usa
+     * ese punto como si fuera el GPS (con datos reales de tiempos). Si
+     * se quitó, vuelve al GPS real de inmediato.
+     */
+    private suspend fun refreshTestLocationState() {
+        val canUse = TestLocationPolicy.canUseTestLocation(
+            isAdmin(),
+            com.alan.semaforosmx.data.PlusPrefs.isFakeGpsEnabled(this, isAdmin())
+        )
+        val point = TestLocationPrefs.activeUsablePoint(this, canUse)
+        val wasActive = testLocationActive
+        testLocationPoint = point
+        testLocationActive = point != null
+        if (testLocationActive) {
+            // Alimentar el punto de prueba de inmediato (el ticker lo
+            // repite cada segundo, como el modo prueba).
+            val (lat, lon) = point!!
+            val simulated = TestLocationPrefs.buildLocation(lat, lon)
+            withContext(Dispatchers.IO) { updateNearestLight(simulated) }
+        } else if (wasActive) {
+            // Volver al GPS real de inmediato.
+            val real = lastLocation
+            if (real != null) {
+                withContext(Dispatchers.IO) { updateNearestLight(real) }
+            } else {
+                withContext(Dispatchers.Main) { applyOverlayVisibility(false) }
+            }
+        }
+    }
+
+    /**
+     * Ubicación efectiva para reportes y proximidad: la de prueba si está
+     * activa; si no, el último fix GPS real.
+     */
+    private fun effectiveLocation(): Location? {
+        val point = testLocationPoint
+        if (testLocationActive && point != null) {
+            return TestLocationPrefs.buildLocation(point.first, point.second)
+        }
+        return lastLocation
+    }
+
     private suspend fun applyTestMode(enabled: Boolean) {
         if (enabled == isTestMode) return
         if (enabled) enableTestMode() else disableTestMode()
@@ -991,6 +1063,18 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                             scope.launch(Dispatchers.IO) { updateNearestLight(simulated) }
                         }
                     }
+                    // Con ubicación de prueba activa, re-alimentar el punto
+                    // fijado cada segundo (misma idea, pero con datos reales
+                    // de tiempos: la cuenta regresiva es la de verdad).
+                    if (testLocationActive) {
+                        val point = testLocationPoint
+                        if (point != null) {
+                            val simulated = TestLocationPrefs.buildLocation(
+                                point.first, point.second
+                            )
+                            scope.launch(Dispatchers.IO) { updateNearestLight(simulated) }
+                        }
+                    }
                     // Re-evaluar el modo cada 30 s: si el usuario llegó a los 20
                     // semáforos distintos del mes, el widget pasa a completo sin
                     // reiniciar nada.
@@ -1005,7 +1089,7 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                     // semáforo sin confirmar que este usuario no haya
                     // confirmado ya (pedido de Alan 2026-11-30).
                     val chipLight = unverifiedLight
-                    val chipLocation = lastLocation
+                    val chipLocation = effectiveLocation()
                     val chipDistance = if (chipLight != null && chipLocation != null) {
                         chipLight.distanceToMeters(
                             chipLocation.latitude, chipLocation.longitude
@@ -1168,7 +1252,7 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         }
         scope.launch {
             val light = nearestLight
-            val location = lastLocation
+            val location = effectiveLocation()
             if (light == null) {
                 showServiceToast(R.string.no_light_nearby)
                 return@launch
@@ -1194,9 +1278,10 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                 showServiceToast(GpsVerification.messageRes(check))
                 return@launch
             }
-            // Reporte con ubicación simulada (Plus fake GPS): se guarda
-            // marcado para uso personal, sin contar para la cuota.
-            val simulated = allowMock && location.isFromMockProvider
+            // Reporte con ubicación simulada (Plus fake GPS o ubicación de
+            // prueba): se guarda marcado para uso personal, sin contar
+            // para la cuota.
+            val simulated = (allowMock || testLocationActive) && location.isFromMockProvider
             if (!isAdmin() && !simulated && isSuspiciousJump()) {
                 showServiceToast(R.string.report_rejected)
                 return@launch
@@ -1262,7 +1347,7 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         }
         scope.launch {
             val light = unverifiedLight ?: return@launch
-            val location = lastLocation
+            val location = effectiveLocation()
             if (location == null) {
                 showServiceToast(R.string.no_gps_fix)
                 return@launch
@@ -1284,9 +1369,10 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                 showServiceToast(GpsVerification.messageRes(check))
                 return@launch
             }
-            // Reporte con ubicación simulada (Plus fake GPS): se guarda
-            // marcado para uso personal, sin contar para la cuota.
-            val simulated = allowMock && location.isFromMockProvider
+            // Reporte con ubicación simulada (Plus fake GPS o ubicación de
+            // prueba): se guarda marcado para uso personal, sin contar
+            // para la cuota.
+            val simulated = (allowMock || testLocationActive) && location.isFromMockProvider
             if (!isAdmin() && !simulated && isSuspiciousJump()) {
                 showServiceToast(R.string.report_rejected)
                 return@launch
@@ -1366,7 +1452,14 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             return
         }
         scope.launch {
-            val location = LocationHelper.getFreshLocation(this@FloatingWidgetService)
+            // Con ubicación de prueba activa se usa el punto fijado; si
+            // no, un fix GPS fresco real (el semáforo nuevo se crea EN
+            // la ubicación actual).
+            val location = if (testLocationActive) {
+                effectiveLocation()
+            } else {
+                LocationHelper.getFreshLocation(this@FloatingWidgetService)
+            }
             if (location == null) {
                 showServiceToast(R.string.no_gps_fix)
                 return@launch
@@ -1388,9 +1481,10 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                 showServiceToast(GpsVerification.messageRes(check))
                 return@launch
             }
-            // Armado con ubicación simulada (Plus fake GPS): el reporte
-            // va marcado y no cuenta para la cuota (SPEC §9).
-            val simulated = allowMock && location.isFromMockProvider
+            // Armado con ubicación simulada (Plus fake GPS o ubicación de
+            // prueba): el reporte va marcado y no cuenta para la cuota
+            // (SPEC §9).
+            val simulated = (allowMock || testLocationActive) && location.isFromMockProvider
             if (!isAdmin() && !simulated && isSuspiciousJump()) {
                 showServiceToast(R.string.report_rejected)
                 return@launch
@@ -1638,8 +1732,10 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
      */
     private fun onVehicleStarted(startedAtMillis: Long) {
         // En modo prueba la detección pasiva no reporta: el coche está
-        // parado en el sillón, no en un semáforo.
-        if (isTestMode) return
+        // parado en el sillón, no en un semáforo. Con ubicación de
+        // prueba activa tampoco: el arranque real no corresponde al
+        // punto simulado.
+        if (isTestMode || testLocationActive) return
         // Detección pasiva para semáforo nuevo armado: el conductor armó
         // el reporte detenido en rojo y el arranque GPS marca el verde.
         // El timestamp del sync es el instante del arranque (fuente

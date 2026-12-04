@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Location
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -54,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.alan.semaforosmx.ads.AdsManager
 import com.alan.semaforosmx.ads.BannerAd
+import com.alan.semaforosmx.data.TestLocationPolicy
+import com.alan.semaforosmx.data.TestLocationPrefs
 import com.alan.semaforosmx.data.UserIdentity
 import com.alan.semaforosmx.data.auth.AuthManager
 import com.alan.semaforosmx.data.auth.AuthState
@@ -733,6 +736,19 @@ class MainActivity : ComponentActivity() {
         var selectedAlreadyReported by remember { mutableStateOf(false) }
         /** Chat vigente («¿Ahí hay algo?») del semáforo seleccionado. */
         var selectedChat by remember { mutableStateOf<LightChat?>(null) }
+        /** Punto del toque prolongado en el mapa (diálogo de opciones). */
+        var pendingLongPress by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+        /** Ubicación de prueba fijada desde el mapa (fake GPS), o null. */
+        var testLocation by remember {
+            mutableStateOf(TestLocationPrefs.location(context))
+        }
+        /** ¿Este usuario puede usar la ubicación de prueba? */
+        val canUseTestLocation = TestLocationPolicy.canUseTestLocation(
+            authState.isAdmin,
+            com.alan.semaforosmx.data.PlusPrefs.isFakeGpsEnabled(context, authState.isAdmin)
+        )
+        /** Punto visible en el mapa: solo si está fijado y es utilizable. */
+        val visibleTestLocation = testLocation.takeIf { canUseTestLocation }
 
         // Corregir el mapa (agregar / reportar retiro) exige login con
         // Supabase; el sync desde el Mapa no (SPEC §4.7).
@@ -784,6 +800,36 @@ class MainActivity : ComponentActivity() {
         // Al iniciar sesión, el ID cambia (dispositivo → cuenta): refrescar.
         LaunchedEffect(repoUserId) { refresh() }
 
+        /** Agregar un semáforo nuevo en el punto (toque prolongado). */
+        suspend fun addLightAt(lat: Double, lon: Double) {
+            if (!canCorrect || repoUserId == null) {
+                onRequireLogin()
+                return
+            }
+            val canAdd = withContext(Dispatchers.IO) {
+                RepositoryProvider.repository.canSubmitNewLight(
+                    repoUserId,
+                    // El ADMIN no tiene tope diario (Alan, 2026-11-29).
+                    bypassDailyCap = AuthManager.cachedUserRole() == UserRole.ADMIN
+                )
+            }
+            if (!canAdd) {
+                showToast(R.string.daily_cap_reached)
+                return
+            }
+            withContext(Dispatchers.IO) {
+                RepositoryProvider.repository.addLight(
+                    TrafficLight(
+                        latitude = lat,
+                        longitude = lon,
+                        reportedBy = repoUserId
+                    )
+                )
+            }
+            refresh()
+            showToast(R.string.light_added)
+        }
+
         // Al abrir el detalle de un semáforo, cargar sus reportes de retiro.
         LaunchedEffect(selectedLight) {
             val light = selectedLight ?: return@LaunchedEffect
@@ -810,38 +856,16 @@ class MainActivity : ComponentActivity() {
             TrafficLightMap(
                 lights = lights,
                 onMapLongPress = { lat, lon ->
-                    if (!canCorrect || repoUserId == null) {
-                        onRequireLogin()
-                    } else {
-                        scope.launch {
-                            val canAdd = withContext(Dispatchers.IO) {
-                                RepositoryProvider.repository.canSubmitNewLight(
-                                    repoUserId,
-                                    // El ADMIN no tiene tope diario (Alan, 2026-11-29).
-                                    bypassDailyCap =
-                                        AuthManager.cachedUserRole() == UserRole.ADMIN
-                                )
-                            }
-                            if (!canAdd) {
-                                showToast(R.string.daily_cap_reached)
-                                return@launch
-                            }
-                            withContext(Dispatchers.IO) {
-                                RepositoryProvider.repository.addLight(
-                                    TrafficLight(
-                                        latitude = lat,
-                                        longitude = lon,
-                                        reportedBy = repoUserId
-                                    )
-                                )
-                            }
-                            refresh()
-                            showToast(R.string.light_added)
-                        }
-                    }
+                    pendingLongPress = lat to lon
                 },
                 onMarkerClick = { light -> selectedLight = light },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                testLocation = visibleTestLocation,
+                onClearTestLocation = {
+                    TestLocationPrefs.clear(context)
+                    testLocation = null
+                    scope.launch { showToast(R.string.test_location_cleared) }
+                }
             )
 
             // Panel inferior: contador, botones, actualizar.
@@ -890,6 +914,31 @@ class MainActivity : ComponentActivity() {
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(onClick = { scope.launch { refresh() } }) {
                     Text("Actualizar mapa")
+                }
+                // Botón de ubicación GPS (pedido de Alan 2026-12-03):
+                // fija la posición GPS actual como ubicación de prueba
+                // (fake GPS) para probar sin manejar hasta el semáforo.
+                OutlinedButton(
+                    onClick = {
+                        if (!canUseTestLocation) {
+                            scope.launch { showToast(R.string.test_location_not_allowed) }
+                            return@OutlinedButton
+                        }
+                        scope.launch {
+                            val location = LocationHelper.getFreshLocation(context)
+                            if (location == null) {
+                                showToast(R.string.no_gps_fix)
+                            } else {
+                                TestLocationPrefs.set(
+                                    context, location.latitude, location.longitude
+                                )
+                                testLocation = location.latitude to location.longitude
+                                showToast(R.string.test_location_gps_set_toast)
+                            }
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.test_location_gps_button))
                 }
                 TextButton(
                     onClick = {
@@ -1020,6 +1069,53 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
+
+        // Toque prolongado en el mapa: elegir entre agregar un semáforo
+        // o fijar la ubicación de prueba (fake GPS) en ese punto
+        // (pedido de Alan 2026-12-03).
+        pendingLongPress?.let { (lat, lon) ->
+            AlertDialog(
+                onDismissRequest = { pendingLongPress = null },
+                title = { Text(stringResource(R.string.test_location_choose_title)) },
+                text = {
+                    Column {
+                        TextButton(
+                            onClick = {
+                                pendingLongPress = null
+                                scope.launch { addLightAt(lat, lon) }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(stringResource(R.string.test_location_add_light))
+                        }
+                        TextButton(
+                            onClick = {
+                                pendingLongPress = null
+                                if (!canUseTestLocation) {
+                                    scope.launch {
+                                        showToast(R.string.test_location_not_allowed)
+                                    }
+                                } else {
+                                    TestLocationPrefs.set(context, lat, lon)
+                                    testLocation = lat to lon
+                                    scope.launch {
+                                        showToast(R.string.test_location_set_toast)
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(stringResource(R.string.test_location_use_here))
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { pendingLongPress = null }) {
+                        Text(stringResource(R.string.account_delete_cancel))
+                    }
+                }
+            )
+        }
     }
 
     /** Toast en el hilo principal (los flujos corren en IO). */
@@ -1043,6 +1139,25 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Ubicación para reportes desde la app: la de prueba si está fijada y
+     * el usuario puede usarla (ADMIN o Plus+fakeGPS); si no, un fix GPS
+     * fresco real. Devuelve (ubicación, vieneDeUbicaciónDePrueba).
+     */
+    private suspend fun resolveReportLocation(): Pair<Location, Boolean>? {
+        val isAdmin = AuthManager.cachedUserRole() == UserRole.ADMIN
+        val canUse = TestLocationPolicy.canUseTestLocation(
+            isAdmin,
+            com.alan.semaforosmx.data.PlusPrefs.isFakeGpsEnabled(this, isAdmin)
+        )
+        val point = TestLocationPrefs.activeUsablePoint(this, canUse)
+        if (point != null) {
+            return TestLocationPrefs.buildLocation(point.first, point.second) to true
+        }
+        val fresh = LocationHelper.getFreshLocation(this) ?: return null
+        return fresh to false
+    }
+
+    /**
      * Sync verde desde la app: fix GPS fresco, semáforo más cercano (40 m),
      * verificación de proximidad y registro del reporte. Solo cuenta para
      * la cuota si el reporte fue aceptado. Sin login ([userId] null, solo
@@ -1050,8 +1165,7 @@ class MainActivity : ComponentActivity() {
      * no acredita cuota (SPEC §4.7).
      */
     private suspend fun submitSyncFromApp(userId: String?, onDone: suspend () -> Unit) {
-        val location = LocationHelper.getFreshLocation(this)
-        if (location == null) {
+        val (location, fromTestLocation) = resolveReportLocation() ?: run {
             showToast(R.string.no_gps_fix)
             return
         }
@@ -1075,9 +1189,10 @@ class MainActivity : ComponentActivity() {
             if (check != GpsVerification.Check.OK) {
                 return@withContext SyncResult.CheckFailed(check)
             }
-            // Reporte con ubicación simulada (Plus fake GPS): se guarda
-            // marcado para uso personal, sin contar para la cuota.
-            val simulated = allowMock && location.isFromMockProvider
+            // Reporte con ubicación simulada (Plus fake GPS o ubicación
+            // de prueba): se guarda marcado para uso personal, sin
+            // contar para la cuota.
+            val simulated = (allowMock || fromTestLocation) && location.isFromMockProvider
             val acceptedReport = repo.submitReport(
                 TimingReport(
                     lightId = nearestLight.id,

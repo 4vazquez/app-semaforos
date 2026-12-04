@@ -168,6 +168,18 @@
     <string name="test_mode_badge">PRUEBA</string>
     <string name="test_mode_no_save">En modo prueba no se guarda nada</string>
     <string name="test_mode_no_light">No hay semáforos verificados cerca para simular</string>
+    <!-- Ubicación de prueba (fake GPS desde el mapa, pedido de Alan 2026-12-03) -->
+    <string name="test_location_choose_title">¿Qué quieres hacer aquí?</string>
+    <string name="test_location_add_light">Agregar semáforo aquí</string>
+    <string name="test_location_use_here">Usar como ubicación de prueba</string>
+    <string name="test_location_set_toast">Ubicación de prueba fijada aquí</string>
+    <string name="test_location_gps_button">GPS de prueba</string>
+    <string name="test_location_gps_set_toast">Ubicación de prueba fijada en tu GPS</string>
+    <string name="test_location_active">Ubicación de prueba activa — los reportes de prueba no cuentan</string>
+    <string name="test_location_clear">Quitar</string>
+    <string name="test_location_cleared">Ubicación de prueba quitada</string>
+    <string name="test_location_not_allowed">La ubicación de prueba es para ADMIN o Plus con GPS simulado activado</string>
+    <string name="test_location_marker_title">Ubicación de prueba</string>
 
     <!-- Cuenta y login con Google (v1.1). -->
     <string name="account_title">Cuenta</string>

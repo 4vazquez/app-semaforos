@@ -11,18 +11,24 @@ import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -85,7 +91,9 @@ fun TrafficLightMap(
     lights: List<TrafficLight>,
     onMapLongPress: (latitude: Double, longitude: Double) -> Unit,
     onMarkerClick: (TrafficLight) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    testLocation: Pair<Double, Double>? = null,
+    onClearTestLocation: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val mapView = remember {
@@ -110,7 +118,7 @@ fun TrafficLightMap(
         AndroidView(
             factory = { mapView },
             update = { view ->
-                refreshMarkers(view, lights, onMarkerClick)
+                refreshMarkers(view, lights, onMarkerClick, testLocation)
                 // El permiso puede concederse con el mapa visible (el
                 // diálogo lo pide MainActivity al arrancar): sincronizar
                 // el punto azul en cada recomposición.
@@ -118,6 +126,33 @@ fun TrafficLightMap(
             },
             modifier = Modifier.fillMaxSize()
         )
+
+        // Banner de ubicación de prueba activa: la app nunca debe dejar
+        // pasar desapercibida una ubicación simulada (Alan, 2026-12-03).
+        if (testLocation != null) {
+            Card(
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(12.dp)
+                    .fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.test_location_active),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onClearTestLocation) {
+                        Text(stringResource(R.string.test_location_clear))
+                    }
+                }
+            }
+        }
 
         // Botón «Mi ubicación» estilo Google Maps: abajo a la derecha del
         // mapa, sobre el panel de botones y el menú inferior. Es un FAB
@@ -323,7 +358,8 @@ private fun createMapView(
 private fun refreshMarkers(
     mapView: MapView,
     lights: List<TrafficLight>,
-    onMarkerClick: (TrafficLight) -> Unit
+    onMarkerClick: (TrafficLight) -> Unit,
+    testLocation: Pair<Double, Double>? = null
 ) {
     // Quitar marcadores viejos (conservar los demás overlays, incluido
     // el marcador del vehículo del usuario).
@@ -348,6 +384,19 @@ private fun refreshMarkers(
             }
         }
         mapView.overlays.add(marker)
+    }
+    // Marcador de ubicación de prueba (naranja): visible siempre que
+    // haya una ubicación simulada fijada, para que nunca pase
+    // desapercibida (Alan, 2026-12-03).
+    if (testLocation != null) {
+        val testIcon = ContextCompat.getDrawable(mapView.context, R.drawable.ic_marker_test)
+        val testMarker = Marker(mapView).apply {
+            position = GeoPoint(testLocation.first, testLocation.second)
+            title = mapView.context.getString(R.string.test_location_marker_title)
+            icon = testIcon
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+        }
+        mapView.overlays.add(testMarker)
     }
     mapView.invalidate()
 }

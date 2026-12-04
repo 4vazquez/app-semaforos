@@ -120,7 +120,11 @@ fun WidgetOverlay(
     chatUserId: String? = null,
     onAsk: () -> Unit = {},
     onAnswer: (AnswerOption) -> Unit = {},
-    onCloseChat: () -> Unit = {}
+    onCloseChat: () -> Unit = {},
+    // Insignia «PRUEBA»: en modo prueba O con ubicación de prueba activa
+    // (la ubicación simulada siempre se ve; los botones sí funcionan con
+    // ubicación de prueba, a diferencia del modo prueba).
+    showTestBadge: Boolean = isTestMode
 ) {
     when (mode) {
         WidgetMode.FULL -> FullWidgetOverlay(
@@ -146,7 +150,8 @@ fun WidgetOverlay(
             chatUserId = chatUserId,
             onAsk = onAsk,
             onAnswer = onAnswer,
-            onCloseChat = onCloseChat
+            onCloseChat = onCloseChat,
+            showTestBadge = showTestBadge
         )
         WidgetMode.LED_ONLY -> LedOnlyWidgetOverlay(
             ledState = ledState,
@@ -154,7 +159,8 @@ fun WidgetOverlay(
             showCountdown = showCountdown,
             onDrag = onDrag,
             modifier = modifier,
-            isTestMode = isTestMode
+            isTestMode = isTestMode,
+            showTestBadge = showTestBadge
         )
     }
 }
@@ -248,7 +254,8 @@ private fun FullWidgetOverlay(
     chatUserId: String? = null,
     onAsk: () -> Unit = {},
     onAnswer: (AnswerOption) -> Unit = {},
-    onCloseChat: () -> Unit = {}
+    onCloseChat: () -> Unit = {},
+    showTestBadge: Boolean = isTestMode
 ) {
     Box(
         modifier = modifier
@@ -454,7 +461,7 @@ private fun FullWidgetOverlay(
 
         // Marca «PRUEBA» en la esquina superior izquierda (el asa está al
         // centro y el cierre a la derecha: la esquina queda libre).
-        if (isTestMode) {
+        if (showTestBadge) {
             TestModeBadge(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -603,7 +610,8 @@ private fun LedOnlyWidgetOverlay(
     showCountdown: Boolean,
     onDrag: (Offset) -> Unit,
     modifier: Modifier = Modifier,
-    isTestMode: Boolean = false
+    isTestMode: Boolean = false,
+    showTestBadge: Boolean = isTestMode
 ) {
     Box(
         modifier = modifier
@@ -623,7 +631,7 @@ private fun LedOnlyWidgetOverlay(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(8.dp)
         )
-        if (isTestMode) {
+        if (showTestBadge) {
             TestModeBadge(
                 modifier = Modifier
                     .align(Alignment.TopStart)
