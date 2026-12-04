@@ -59,13 +59,19 @@ import com.alan.semaforosmx.ui.chat.LightChatCard
  * píldora pequeña en un borde de la pantalla, de como máximo un tercio del
  * ancho, arrastrable a donde no estorbe. Nunca cubre toda la pantalla.
  *
+ * El LED ya NO va en el widget (decisión de Alan 2026-12-03): el brillo
+ * LED es una ventana aparte a pantalla completa que recorre todo el
+ * contorno de la pantalla (ver [ScreenEdgeLed] en el servicio). El widget
+ * es solo una tarjeta oscura con la cuenta regresiva y los botones,
+ * arrastrable a libre demanda desde cualquier parte de la tarjeta.
+ *
  * Dos modos según el nivel del usuario (ver [WidgetMode]):
- * - FULL (Colaborador/Plus): barra vertical en el borde derecho con el
- *   borde LED + cuenta regresiva, botones «Sync verde» y «Aquí hay
- *   semáforo» apilados y slider manual de opacidad de los botones.
- * - LED_ONLY (usuario normal): solo una píldora con el borde LED y la
- *   cuenta regresiva. Sin botones, sin control de opacidad, sin asa: el
- *   LED es el servicio; los botones son el premio por aportar.
+ * - FULL (Colaborador/Plus): barra vertical en el borde derecho con la
+ *   cuenta regresiva, botones «Sync verde» y «Aquí hay semáforo» apilados
+ *   y slider manual de opacidad de los botones.
+ * - LED_ONLY (usuario normal): solo una píldora con la cuenta regresiva.
+ *   Sin botones, sin control de opacidad, sin asa: la alerta luminosa es
+ *   el servicio; los botones son el premio por aportar.
  *
  * El widget solo se muestra cuando hay un semáforo cerca (el servicio lo
  * oculta en cuanto te alejas) y nunca se muestra mientras la app está
@@ -146,6 +152,7 @@ fun WidgetOverlay(
             ledState = ledState,
             secondsLeft = secondsLeft,
             showCountdown = showCountdown,
+            onDrag = onDrag,
             modifier = modifier,
             isTestMode = isTestMode
         )
@@ -243,15 +250,18 @@ private fun FullWidgetOverlay(
     onAnswer: (AnswerOption) -> Unit = {},
     onCloseChat: () -> Unit = {}
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
-        LedBorder(
-            state = ledState,
-            secondsLeft = secondsLeft,
-            opacity = opacity,
-            showCountdown = showCountdown,
-            modifier = Modifier.fillMaxSize()
-        )
-
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.Black.copy(alpha = 0.55f))
+            // Arrastrable a libre demanda desde cualquier parte de la
+            // tarjeta (los botones conservan sus toques: el arrastre
+            // solo toma los que empiezan en zona libre).
+            .pointerInput(Unit) {
+                detectDragGestures { _, dragAmount -> onDrag(dragAmount) }
+            }
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -286,6 +296,17 @@ private fun FullWidgetOverlay(
                     )
                 }
             }
+
+            // Cuenta regresiva (el LED de pantalla completa da la alerta
+            // luminosa; el número va aquí, en el widget).
+            Text(
+                text = ledCountdownLabel(ledState, secondsLeft, showCountdown),
+                color = Color.White,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             // Leyenda transitoria (confirmación/error) dentro del widget:
             // los Toast desde segundo plano están bloqueados en Android 11+.
@@ -574,23 +595,33 @@ private fun ReadyToSyncContent(
     }
 }
 
-/** Píldora solo-LED (usuario normal): solo el borde y la cuenta regresiva. */
+/** Píldora solo-LED (usuario normal): solo la cuenta regresiva. */
 @Composable
 private fun LedOnlyWidgetOverlay(
     ledState: LedState,
     secondsLeft: Int?,
     showCountdown: Boolean,
+    onDrag: (Offset) -> Unit,
     modifier: Modifier = Modifier,
     isTestMode: Boolean = false
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
-        LedBorder(
-            state = ledState,
-            secondsLeft = secondsLeft,
-            opacity = LED_ONLY_OPACITY,
-            showCountdown = showCountdown,
-            modifier = Modifier.fillMaxSize(),
-            compact = true
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(36.dp))
+            .background(Color.Black.copy(alpha = 0.55f))
+            // Arrastrable a libre demanda desde cualquier parte de la píldora.
+            .pointerInput(Unit) {
+                detectDragGestures { _, dragAmount -> onDrag(dragAmount) }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = ledCountdownLabel(ledState, secondsLeft, showCountdown),
+            color = Color.White,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(8.dp)
         )
         if (isTestMode) {
             TestModeBadge(
@@ -601,6 +632,3 @@ private fun LedOnlyWidgetOverlay(
         }
     }
 }
-
-/** Opacidad fija de la píldora solo-LED (no hay slider para cambiarla). */
-private const val LED_ONLY_OPACITY = 0.9f

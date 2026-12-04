@@ -23,11 +23,13 @@ import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
@@ -80,18 +82,26 @@ import java.util.Calendar
  * la app está abierta: dentro de la app está el menú; el widget es para
  * cuando manejas con otra app al frente.
  *
+ * Dos capas de overlay (decisión de Alan 2026-12-03):
+ * - **LED de pantalla completa**: una ventana a pantalla completa con el
+ *   brillo en TODO el contorno de la pantalla (centro transparente, no
+ *   tocable, siempre debajo del widget). Es la alerta luminosa.
+ * - **Widget**: la píldora/barra compacta con la cuenta regresiva y los
+ *   botones, arrastrable a libre demanda. Ya NO lleva borde LED.
+ *
  * Dos modos según el nivel del usuario (ver [WidgetMode]):
- * - FULL (Colaborador/Plus): barra vertical en el borde derecho con el
- *   borde LED, los botones «Sync verde» y «Aquí hay un semáforo» y el
- *   slider de opacidad.
- * - LED_ONLY (usuario normal): solo una píldora con el borde LED y la
- *   cuenta regresiva. Sin botones, sin opacidad.
+ * - FULL (Colaborador/Plus): barra vertical en el borde derecho con la
+ *   cuenta regresiva, los botones «Sync verde» y «Aquí hay un semáforo» y
+ *   el slider de opacidad.
+ * - LED_ONLY (usuario normal): solo una píldora con la cuenta regresiva.
+ *   Sin botones, sin opacidad.
  * El modo se re-evalúa cada 30 s y después de cada aporte: al llegar a
  * los 20 semáforos distintos del mes, el widget pasa a completo solo.
  *
  * Tamaño moderado (decisión de Alan): barra/píldora compacta de como
  * máximo un tercio del ancho de la pantalla, en un borde, arrastrable.
- * Nunca cubre toda la pantalla.
+ * El widget nunca cubre toda la pantalla (el LED sí es a pantalla
+ * completa, pero solo dibuja en las orillas y deja pasar los toques).
  *
  * - Cada segundo recalcula la cuenta regresiva con el semáforo VERIFICADO
  *   más cercano. Los semáforos UNVERIFIED (grises) nunca sirven alertas.
@@ -312,6 +322,9 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
     private var windowManager: WindowManager? = null
     private var overlayView: ComposeView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
+    /** Ventana del LED de pantalla completa (brillo en todo el contorno). */
+    private var ledOverlayView: ComposeView? = null
+    private var ledOverlayParams: WindowManager.LayoutParams? = null
     private var locationManager: LocationManager? = null
     private var lastLocation: Location? = null
     private var previousLocation: Location? = null
@@ -542,6 +555,42 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             return
         }
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        // LED de pantalla completa PRIMERO (queda debajo del widget): brillo
+        // en todo el contorno de la pantalla, centro transparente y NO
+        // tocable — los toques pasan a la app de abajo y al widget.
+        val ledView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@FloatingWidgetService)
+            setViewTreeSavedStateRegistryOwner(this@FloatingWidgetService)
+            setContent {
+                ScreenEdgeLed(
+                    state = ledState,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        val ledParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+        }
+        try {
+            windowManager?.addView(ledView, ledParams)
+        } catch (e: Exception) {
+            // Fallar suave: sin LED no hay alerta, pero el servicio sigue
+            // vigilando por si el permiso llega después.
+            Log.w(TAG, "No se pudo mostrar el LED de pantalla", e)
+            return
+        }
+        ledOverlayView = ledView
+        ledOverlayParams = ledParams
         val view = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@FloatingWidgetService)
             setViewTreeSavedStateRegistryOwner(this@FloatingWidgetService)
@@ -605,6 +654,14 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             // Fallar suave: sin overlay no hay widget, pero el servicio
             // sigue vigilando por si el permiso llega después.
             Log.w(TAG, "No se pudo mostrar el widget", e)
+            // Sin widget no hay nada que alertar: quitar también el LED.
+            try {
+                windowManager?.removeView(ledView)
+            } catch (_: Exception) {
+                // El LED ya no estaba: nada que limpiar.
+            }
+            ledOverlayView = null
+            ledOverlayParams = null
             return
         }
         overlayView = view
@@ -621,6 +678,9 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         overlayView?.let { windowManager?.removeView(it) }
         overlayView = null
         overlayParams = null
+        ledOverlayView?.let { windowManager?.removeView(it) }
+        ledOverlayView = null
+        ledOverlayParams = null
     }
 
     /** Tamaño de la ventana (ancho × alto, en dp) según el modo. */

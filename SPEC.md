@@ -138,8 +138,10 @@ documento se construye sobre ese borrador.
 
 ### Nuevo en este MVP (app Android)
 - App Android nativa (Kotlin + Jetpack Compose) con el widget flotante real
-  (overlay `SYSTEM_ALERT_WINDOW`), arrastrable, con borde LED y cuenta
-  regresiva basada en datos.
+  (overlay `SYSTEM_ALERT_WINDOW`), arrastrable, con brillo LED en todo el
+  contorno de la pantalla y cuenta regresiva basada en datos (el LED es una
+  ventana a pantalla completa con el centro libre; el widget es una
+  píldora/barra aparte, arrastrable a libre demanda).
 - Botón «Sync verde» y base de datos colaborativa de tiempos con algoritmo
   de agregación y confianza (mediana ponderada por confianza del usuario +
   rechazo de atípicos).
@@ -231,7 +233,7 @@ internacional.
 
 | # | Función | Estado |
 |---|---------|--------|
-| 1 | Widget flotante (overlay) **arrastrable** con control manual de opacidad (slider) y borde LED con cuenta regresiva y parpadeo al verde | ✅ Implementado |
+| 1 | Widget flotante (overlay) **arrastrable** con control manual de opacidad (slider), brillo LED en todo el contorno de la pantalla (centro libre) y cuenta regresiva con parpadeo al verde en el widget | ✅ Implementado |
 | 2 | Mapa de semáforos de Monterrey (OpenStreetMap, sin llave de pago) con los **1 579 semáforos reales** del GeoJSON como base semilla; marcadores rojos (verificados) y grises (sin verificar) | ✅ Implementado |
 | 3 | Botones grandes de un toque: «Sync verde» (corregir tiempos) y «Aquí hay un semáforo» (agregar faltante + sync) | ✅ Implementado |
 | 4 | «Ya no existe»: reportar un semáforo retirado (detalle del marcador y botón en la app); se oculta con 3 confirmaciones | ✅ Implementado |
@@ -419,7 +421,7 @@ cuando hay un semáforo cerca.
 | **Mis aportes** | Progreso del mes: semáforos distintos aportados, X/20, con barra · Estado Colaborador (activo o no, y hasta cuándo: fin de mes) · Nivel de confianza (puntaje + nivel + conteos) · Historial de aportes (syncs, agregados, retiros, del más reciente al más antiguo) |
 | **Alertas** | Activar/desactivar el widget en segundo plano · Tu modo de widget (completo o solo LED, según tu nivel, con la explicación de cómo desbloquear el completo) · Vista previa del LED (así se ve la alerta a 3 s del verde) |
 | **Detalle de semáforo** (diálogo) | Nombre del cruce, estado (verificado / sin verificar), reportes de retiro acumulados («2 de 3»), acción «Reportar que ya no existe» |
-| **Widget flotante** | Barra vertical compacta (120 dp de ancho, un tercio de la pantalla como máximo, en el borde derecho, arrastrable) o píldora solo-LED (160 × 72 dp, arriba al centro). FULL (Colaborador/Plus): borde LED, cuenta regresiva, botones «Sync verde» y «Aquí hay un semáforo», slider de opacidad. LED_ONLY (Gratis): solo el borde LED con la cuenta regresiva. Aparece a ≤ 150 m de un semáforo verificado, se oculta a > 200 m, y nunca se muestra con la app abierta |
+| **Widget flotante** | Barra vertical compacta (120 dp de ancho, un tercio de la pantalla como máximo, en el borde derecho, arrastrable) o píldora solo-LED (160 × 72 dp, arriba al centro). FULL (Colaborador/Plus): cuenta regresiva, botones «Sync verde» y «Aquí hay un semáforo», slider de opacidad. LED_ONLY (Gratis): solo la cuenta regresiva. El brillo LED va aparte, en todo el contorno de la pantalla (ventana a pantalla completa, centro libre, no tocable); el widget se mueve a libre demanda. Aparece a ≤ 150 m de un semáforo verificado, se oculta a > 200 m, y nunca se muestra con la app abierta |
 | **Ajustes** | Vibración al avisar, Términos y Condiciones (reabre el texto), Contacto (correo del equipo para copiar o escribir con asunto precargado), Acerca de (qué datos se recogen + atribución OSM) |
 | **Términos y Condiciones** | Resumen en lenguaje sencillo + texto completo v1.4; en primera apertura, botones «Acepto» / «No acepto»; desde Ajustes, solo lectura |
 | **Onboarding** | Bienvenida, permisos, aviso de seguridad (después de aceptar términos) |

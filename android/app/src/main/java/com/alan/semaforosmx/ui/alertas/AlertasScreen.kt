@@ -1,5 +1,6 @@
 package com.alan.semaforosmx.ui.alertas
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,15 +24,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.alan.semaforosmx.R
 import com.alan.semaforosmx.ads.AdsManager
 import com.alan.semaforosmx.data.repository.InMemoryTimingRepository
 import com.alan.semaforosmx.data.repository.RepositoryProvider
-import com.alan.semaforosmx.widget.LedBorder
 import com.alan.semaforosmx.widget.LedState
+import com.alan.semaforosmx.widget.ScreenEdgeLed
 import com.alan.semaforosmx.widget.WidgetMode
+import com.alan.semaforosmx.widget.ledCountdownLabel
 
 /**
  * Pantalla «Alertas»: el centro de control del widget en segundo plano.
@@ -196,8 +201,10 @@ fun AlertasScreen(
             }
         }
 
-        // Vista previa del LED (alerta a 3 s del verde), enmarcada en
-        // una tarjeta para que se distinga del fondo.
+        // Vista previa del LED (alerta a 3 s del verde): el brillo recorre
+        // todo el contorno de la pantalla y el número va en el widget.
+        // Aquí se muestra en miniatura: brillo en las orillas de la caja
+        // oscura y el número al centro.
         Text(
             text = stringResource(R.string.alertas_preview_title),
             style = MaterialTheme.typography.titleMedium
@@ -210,13 +217,18 @@ fun AlertasScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(160.dp)
+                    .background(Color(0xFF101010)),
+                contentAlignment = Alignment.Center
             ) {
-                LedBorder(
+                ScreenEdgeLed(
                     state = LedState.ALERT,
-                    secondsLeft = 3,
-                    opacity = 0.9f,
-                    showCountdown = true,
                     modifier = Modifier.fillMaxSize()
+                )
+                Text(
+                    text = ledCountdownLabel(LedState.ALERT, 3, true),
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
