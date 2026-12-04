@@ -50,7 +50,7 @@ fun AquiHaySemaforoButton(
 ) {
     BigActionButton(
         text = "AQUÍ HAY\nSEMÁFORO",
-        fontSize = 18.sp,
+        fontSize = 16.sp,
         containerColor = Color(0xFFE65100),
         onClick = onReport,
         enabled = enabled,
@@ -82,7 +82,8 @@ private fun BigActionButton(
             text = text,
             fontSize = fontSize,
             fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            maxLines = 2
         )
     }
 }

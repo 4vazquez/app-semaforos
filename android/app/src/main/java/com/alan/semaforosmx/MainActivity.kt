@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.alan.semaforosmx.ads.AdsManager
@@ -788,6 +789,9 @@ class MainActivity : ComponentActivity() {
         )
         /** Punto visible en el mapa: solo si está fijado y es utilizable. */
         val visibleTestLocation = testLocation.takeIf { canUseTestLocation }
+        /** Modo «Elegir ubicación de prueba»: el próximo toque en el
+         * mapa (o en un semáforo) fija la ubicación de prueba. */
+        var pickingTestLocation by remember { mutableStateOf(false) }
 
         // Corregir el mapa (agregar / reportar retiro) exige login con
         // Supabase; el sync desde el Mapa no (SPEC §4.7).
@@ -904,7 +908,17 @@ class MainActivity : ComponentActivity() {
                     TestLocationPrefs.clear(context)
                     testLocation = null
                     scope.launch { showToast(R.string.test_location_cleared) }
-                }
+                },
+                pickingTestLocation = pickingTestLocation,
+                onMapTap = { lat, lon ->
+                    if (pickingTestLocation) {
+                        pickingTestLocation = false
+                        TestLocationPrefs.set(context, lat, lon)
+                        testLocation = lat to lon
+                        scope.launch { showToast(R.string.test_location_set_toast) }
+                    }
+                },
+                onCancelPick = { pickingTestLocation = false }
             )
 
             // Panel inferior: contador, botones, actualizar.
@@ -954,31 +968,34 @@ class MainActivity : ComponentActivity() {
                 OutlinedButton(onClick = { scope.launch { refresh() } }) {
                     Text("Actualizar mapa")
                 }
-                // Botón de ubicación GPS (pedido de Alan 2026-12-03):
-                // fija la posición GPS actual como ubicación de prueba
-                // (fake GPS) para probar sin manejar hasta el semáforo.
+                // Botón de modo elección de ubicación de prueba
+                // (pedido de Alan 2026-12-04): entra en modo elección
+                // para fijar la ubicación de prueba tocando el mapa o
+                // un semáforo (p. ej. justo en un semáforo, para
+                // validar uno existente sin manejar hasta ahí).
                 OutlinedButton(
                     onClick = {
                         if (!canUseTestLocation) {
                             scope.launch { showToast(R.string.test_location_not_allowed) }
                             return@OutlinedButton
                         }
-                        scope.launch {
-                            val location = LocationHelper.getFreshLocation(context)
-                            if (location == null) {
-                                showToast(R.string.no_gps_fix)
-                            } else {
-                                TestLocationPrefs.set(
-                                    context, location.latitude, location.longitude
-                                )
-                                testLocation = location.latitude to location.longitude
-                                showToast(R.string.test_location_gps_set_toast)
-                            }
-                        }
+                        pickingTestLocation = !pickingTestLocation
                     }
                 ) {
-                    Text(stringResource(R.string.test_location_gps_button))
+                    Text(
+                        stringResource(
+                            if (pickingTestLocation) R.string.test_location_pick_cancel
+                            else R.string.test_location_pick_button
+                        )
+                    )
                 }
+                Text(
+                    text = stringResource(R.string.map_longpress_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
                 TextButton(
                     onClick = {
                         if (!canCorrect || repoUserId == null) {

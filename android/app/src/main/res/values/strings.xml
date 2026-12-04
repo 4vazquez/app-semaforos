@@ -181,6 +181,10 @@
     <string name="test_location_cleared">Ubicación de prueba quitada</string>
     <string name="test_location_not_allowed">La ubicación de prueba es para ADMIN o Plus con GPS simulado activado</string>
     <string name="test_location_marker_title">Ubicación de prueba</string>
+    <string name="test_location_pick_button">Elegir ubicación de prueba</string>
+    <string name="test_location_pick_hint">Toca el mapa para fijar la ubicación de prueba</string>
+    <string name="test_location_pick_cancel">Cancelar</string>
+    <string name="map_longpress_hint">Mantén presionado el mapa para agregar un semáforo o fijar ubicación de prueba en ese punto.</string>
 
     <!-- Cuenta y login con Google (v1.1). -->
     <string name="account_title">Cuenta</string>

@@ -80,6 +80,8 @@ private const val FRESH_FIX_TIMEOUT_MS = 12_000L
  * - Toque en un marcador: abre el detalle del semáforo (con la acción
  *   «Ya no existe» si el semáforo fue retirado en la vida real).
  * - Toque prolongado: agregar un semáforo nuevo en esa ubicación.
+ * - Toque en el mapa en modo «Elegir ubicación de prueba»: fija la
+ *   ubicación de prueba en ese punto (o en el semáforo tocado).
  * - Mi ubicación: miniatura de vehículo (sedán/pickup/SUV/tráiler,
  *   elegida en Ajustes) que gira con el rumbo GPS — reemplaza la
  *   flechita genérica (decisión de Alan, 2026-11-20) + botón flotante
@@ -93,11 +95,14 @@ fun TrafficLightMap(
     onMarkerClick: (TrafficLight) -> Unit,
     modifier: Modifier = Modifier,
     testLocation: Pair<Double, Double>? = null,
-    onClearTestLocation: () -> Unit = {}
+    onClearTestLocation: () -> Unit = {},
+    pickingTestLocation: Boolean = false,
+    onMapTap: (Double, Double) -> Unit = { _, _ -> },
+    onCancelPick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val mapView = remember {
-        createMapView(context, onMapLongPress)
+        createMapView(context, onMapLongPress, onMapTap)
     }
     val scope = rememberCoroutineScope()
     var locating by remember { mutableStateOf(false) }
@@ -118,7 +123,7 @@ fun TrafficLightMap(
         AndroidView(
             factory = { mapView },
             update = { view ->
-                refreshMarkers(view, lights, onMarkerClick, testLocation)
+                refreshMarkers(view, lights, onMarkerClick, testLocation, pickingTestLocation, onMapTap)
                 // El permiso puede concederse con el mapa visible (el
                 // diálogo lo pide MainActivity al arrancar): sincronizar
                 // el punto azul en cada recomposición.
@@ -149,6 +154,33 @@ fun TrafficLightMap(
                     )
                     TextButton(onClick = onClearTestLocation) {
                         Text(stringResource(R.string.test_location_clear))
+                    }
+                }
+            }
+        }
+
+        // Banner del modo «Elegir ubicación de prueba»: el toque en el
+        // mapa (o en un semáforo) fija el punto de prueba.
+        if (pickingTestLocation) {
+            Card(
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(12.dp)
+                    .fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.test_location_pick_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onCancelPick) {
+                        Text(stringResource(R.string.test_location_pick_cancel))
                     }
                 }
             }
@@ -318,7 +350,8 @@ private fun Location.toCandidate(): MapLocationPicker.Candidate {
 
 private fun createMapView(
     context: Context,
-    onMapLongPress: (Double, Double) -> Unit
+    onMapLongPress: (Double, Double) -> Unit,
+    onMapTap: (Double, Double) -> Unit = { _, _ -> }
 ): MapView {
     Configuration.getInstance().load(
         context,
@@ -334,7 +367,10 @@ private fun createMapView(
         // Toque prolongado para agregar semáforos.
         overlays.add(
             MapEventsOverlay(object : MapEventsReceiver {
-                override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean = false
+                override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
+                    if (p != null) onMapTap(p.latitude, p.longitude)
+                    return true
+                }
 
                 override fun longPressHelper(p: GeoPoint?): Boolean {
                     if (p != null) onMapLongPress(p.latitude, p.longitude)
@@ -359,7 +395,9 @@ private fun refreshMarkers(
     mapView: MapView,
     lights: List<TrafficLight>,
     onMarkerClick: (TrafficLight) -> Unit,
-    testLocation: Pair<Double, Double>? = null
+    testLocation: Pair<Double, Double>? = null,
+    pickingTestLocation: Boolean = false,
+    onPickLocation: (Double, Double) -> Unit = { _, _ -> }
 ) {
     // Quitar marcadores viejos (conservar los demás overlays, incluido
     // el marcador del vehículo del usuario).
@@ -379,7 +417,13 @@ private fun refreshMarkers(
             icon = if (light.status == LightStatus.UNVERIFIED) greyIcon else redIcon
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             setOnMarkerClickListener { _, _ ->
-                onMarkerClick(light)
+                if (pickingTestLocation) {
+                    // En modo elección: fijar la ubicación de prueba
+                    // exactamente en el semáforo tocado.
+                    onPickLocation(light.latitude, light.longitude)
+                } else {
+                    onMarkerClick(light)
+                }
                 true // Consumir el toque: el detalle lo muestra la app.
             }
         }
