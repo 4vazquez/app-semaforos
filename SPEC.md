@@ -670,6 +670,23 @@ aportan de forma regular.
    solicitud (En revisión / Verificado / Rechazada con motivo y
    reenvío). La revisión del Admin sigue fuera del APK público (panel
    de Supabase + `resolve_verification()`).
+   Desde v1.1.27, el aviso de aprobado es un **pop-up temporal de una
+   sola vez** (no una tarjeta permanente): al arrancar la app (y como
+   respaldo en esta pantalla) se muestra un diálogo «¡Verificado!» con
+   el texto «Tu licencia fue verificada y tu foto ya fue eliminada…»,
+   una única vez por solicitud aprobada (el id avisado se guarda en
+   preferencias; si el Admin aprueba una solicitud nueva, se avisa de
+   nuevo). La pantalla de verificación muestra solo un estado compacto
+   (palomita + «Verificado») y la leyenda permanente «Colaborador
+   verificado» junto al nombre se eliminó del perfil (decisión de
+   Alan, 2026-12-04: era inútil). Para que el pop-up sea cierto, el
+   procedimiento de aprobación del Admin DEBE incluir borrar el
+   archivo de la foto del bucket privado `license-photos`: el UPDATE
+   a `verification_requests` solo pone `photo_path` en NULL (la
+   función `resolve_verification()` hace lo mismo); borrar el archivo
+   en Storage es un paso manual obligatorio del admin, no automático.
+   Si el archivo no se borra, la app estaría afirmando algo falso
+   (LFPDPPP).
 
 ### 6.10 Ranking semanal de Colaboradores (diseño aprobado por Alan el 19 nov 2026)
 

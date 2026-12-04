@@ -57,7 +57,6 @@ import com.alan.semaforosmx.data.model.UserContribution
 import com.alan.semaforosmx.data.model.UserTrust
 import com.alan.semaforosmx.data.repository.InMemoryTimingRepository
 import com.alan.semaforosmx.data.repository.RepositoryProvider
-import com.alan.semaforosmx.ui.RoleBadge
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -221,18 +220,10 @@ private fun ProgressCard(contribution: UserContribution, userRole: UserRole? = n
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.aportes_progress_title),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                if (userRole != null) {
-                    RoleBadge(userRole)
-                }
-            }
+            Text(
+                text = stringResource(R.string.aportes_progress_title),
+                style = MaterialTheme.typography.titleMedium
+            )
             Spacer(modifier = Modifier.height(12.dp))
             LinearProgressIndicator(
                 progress = { progress },

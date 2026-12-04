@@ -58,6 +58,8 @@ import com.alan.semaforosmx.ads.BannerAd
 import com.alan.semaforosmx.data.TestLocationPolicy
 import com.alan.semaforosmx.data.TestLocationPrefs
 import com.alan.semaforosmx.data.UserIdentity
+import com.alan.semaforosmx.data.VerificationNoticePolicy
+import com.alan.semaforosmx.data.VerificationNoticePrefs
 import com.alan.semaforosmx.data.auth.AuthManager
 import com.alan.semaforosmx.data.auth.AuthState
 import com.alan.semaforosmx.data.auth.RoleGate
@@ -87,6 +89,7 @@ import com.alan.semaforosmx.ui.terms.TermsMode
 import com.alan.semaforosmx.ui.terms.TermsScreen
 import com.alan.semaforosmx.ui.theme.SemaforosMxTheme
 import com.alan.semaforosmx.ui.verification.VerificationScreen
+import com.alan.semaforosmx.ui.verification.VerifiedNoticeDialog
 import com.alan.semaforosmx.update.ReleaseInfo
 import com.alan.semaforosmx.update.SelfUpdater
 import com.alan.semaforosmx.update.UpdateDialog
@@ -331,6 +334,11 @@ class MainActivity : ComponentActivity() {
         var updateState by remember { mutableStateOf<UpdateUiState>(UpdateUiState.Hidden) }
         val updateScope = rememberCoroutineScope()
 
+        // Aviso único de verificación aprobada (SPEC §6.9): pop-up temporal
+        // que se muestra una sola vez por solicitud aprobada.
+        var showVerificationNotice by remember { mutableStateOf(false) }
+        var noticeRequestId by remember { mutableStateOf<String?>(null) }
+
         // Puerta de correcciones del mapa: sin login, avisar e ir a Ajustes.
         val onRequireLogin: () -> Unit = {
             updateScope.launch { showToast(R.string.login_required_toast) }
@@ -411,6 +419,26 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Aviso único de verificación aprobada (SPEC §6.9): al arrancar, si
+        // hay sesión y la solicitud más reciente está aprobada sin avisar,
+        // mostrar el pop-up una sola vez. No bloqueante: cualquier fallo
+        // se ignora en silencio.
+        LaunchedEffect(repoUserId) {
+            val uid = repoUserId ?: return@LaunchedEffect
+            if (!authState.isSignedIn) return@LaunchedEffect
+            val latest = runCatching {
+                RepositoryProvider.verification.myRequests(uid).firstOrNull()
+            }.getOrNull() ?: return@LaunchedEffect
+            if (VerificationNoticePolicy.shouldShowNotice(
+                    latest.status, latest.id,
+                    VerificationNoticePrefs.noticedRequestId(context)
+                )
+            ) {
+                noticeRequestId = latest.id
+                showVerificationNotice = true
+            }
+        }
+
         // Al volver de Ajustes (permiso de instalar), reanudar la
         // descarga si el permiso ya está concedido.
         LaunchedEffect(resumeCount) {
@@ -453,6 +481,17 @@ class MainActivity : ComponentActivity() {
                 onClose = { screen = AppScreen.SETTINGS }
             )
             return
+        }
+
+        // Aviso único de verificación aprobada: pop-up temporal (SPEC §6.9).
+        // Cualquier cierre marca la solicitud como avisada.
+        if (showVerificationNotice) {
+            VerifiedNoticeDialog(
+                onDismiss = {
+                    noticeRequestId?.let { VerificationNoticePrefs.markNoticed(context, it) }
+                    showVerificationNotice = false
+                }
+            )
         }
 
         Scaffold(

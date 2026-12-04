@@ -61,7 +61,6 @@ import com.alan.semaforosmx.R
 import com.alan.semaforosmx.data.PlusPrefs
 import com.alan.semaforosmx.data.auth.AuthState
 import com.alan.semaforosmx.data.auth.UserRole
-import com.alan.semaforosmx.ui.RoleBadge
 import com.alan.semaforosmx.ui.contact.ContactEmail
 import com.alan.semaforosmx.ui.map.VehicleIcons
 import com.alan.semaforosmx.ui.map.VehiclePrefs
@@ -190,16 +189,10 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 val user = authState.user
                 if (user != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = user.displayName ?: user.email,
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                        RoleBadge(user.role)
-                    }
+                    Text(
+                        text = user.displayName ?: user.email,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
                     Text(
                         text = user.email,
                         style = MaterialTheme.typography.bodyMedium,

@@ -15,10 +15,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -38,6 +41,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alan.semaforosmx.R
+import com.alan.semaforosmx.data.VerificationNoticePolicy
+import com.alan.semaforosmx.data.VerificationNoticePrefs
 import com.alan.semaforosmx.data.model.VerificationRequest
 import com.alan.semaforosmx.data.model.VerificationStatus
 import com.alan.semaforosmx.data.repository.RepositoryProvider
@@ -78,6 +83,7 @@ fun VerificationScreen(
     var submitting by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var sentNotice by remember { mutableStateOf(false) }
+    var showNotice by remember { mutableStateOf(false) }
 
     LaunchedEffect(userId) {
         val uid = userId ?: return@LaunchedEffect
@@ -101,6 +107,20 @@ fun VerificationScreen(
 
     val latest = requests.firstOrNull()
     val needsLogin = supabaseConfigured && !isSignedIn
+
+    // Aviso único de aprobado (SPEC §6.9): si la solicitud más reciente
+    // está aprobada y su aviso todavía no se mostró, enseñar el pop-up
+    // una sola vez. Al cerrarlo se marca como avisada.
+    LaunchedEffect(latest?.id, latest?.status) {
+        val req = latest ?: return@LaunchedEffect
+        if (VerificationNoticePolicy.shouldShowNotice(
+                req.status, req.id,
+                VerificationNoticePrefs.noticedRequestId(context)
+            )
+        ) {
+            showNotice = true
+        }
+    }
 
     Column(
         modifier = modifier
@@ -147,11 +167,29 @@ fun VerificationScreen(
             }
 
             latest?.status == VerificationStatus.APPROVED -> {
-                StatusCard(
-                    title = stringResource(R.string.verification_approved),
-                    body = stringResource(R.string.verification_approved_body),
-                    submittedAtMillis = latest.submittedAtMillis
-                )
+                // Estado aprobado compacto (SPEC §6.9): el aviso con el
+                // detalle (incluido «tu foto ya fue eliminada») se da una
+                // sola vez en el pop-up; aquí solo queda el estado.
+                Card(
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(20.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Verified,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = stringResource(R.string.verification_approved),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                }
             }
 
             else -> {
@@ -324,6 +362,15 @@ fun VerificationScreen(
                 }
             }
         }
+    }
+
+    if (showNotice) {
+        VerifiedNoticeDialog(
+            onDismiss = {
+                latest?.id?.let { VerificationNoticePrefs.markNoticed(context, it) }
+                showNotice = false
+            }
+        )
     }
 }
 

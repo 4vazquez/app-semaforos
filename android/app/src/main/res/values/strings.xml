@@ -97,7 +97,8 @@
     <string name="verification_pending">En revisión</string>
     <string name="verification_pending_body">Tu foto está siendo revisada por el equipo. Solo guardamos el estado de verificación, nunca la imagen.</string>
     <string name="verification_approved">¡Verificado!</string>
-    <string name="verification_approved_body">Tu licencia fue verificada. Ya tienes el sello de conductor verificado.</string>
+    <string name="verification_approved_body">Tu licencia fue verificada y tu foto ya fue eliminada. Ya tienes el sello de conductor verificado.</string>
+    <string name="verification_notice_ok">Entendido</string>
     <string name="verification_rejected">Solicitud rechazada</string>
     <string name="verification_rejected_body">Motivo: %1$s. Puedes enviar una nueva solicitud.</string>
     <string name="verification_rejected_generic">La foto no se pudo validar</string>
