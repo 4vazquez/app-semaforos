@@ -256,6 +256,8 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
      */
     private var testLocationActive by mutableStateOf(false)
     private var testLocationPoint: Pair<Double, Double>? = null
+    /** Instante (ms) en que se fijó la ubicación de prueba activa. */
+    private var testLocationSetAtMillis: Long = 0L
 
     /**
      * Prueba manual del widget activa (botón «Probar widget» en Alertas):
@@ -482,16 +484,66 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         movementDetector.start()
         scope.launch { refreshWidgetMode() }
         // Si el modo prueba quedó encendido en Ajustes, activarlo al
-        // arrancar (el estado persiste en preferencias, igual que el del
-        // widget).
-        if (getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getBoolean(TEST_MODE_PREF_KEY, false)
-        ) {
-            scope.launch { applyTestMode(true) }
+        // arrancar — pero solo si su sesión sigue vigente (v1.1.30: 10
+        // minutos desde que se encendió). Una sesión vencida u olvidada
+        // se apaga aquí mismo en vez de reactivarse: antes, el servicio
+        // la revivía en cada arranque y el LED simulaba solo, días
+        // después, sin estar cerca de ningún semáforo (Alan 2026-12-05).
+        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(TEST_MODE_PREF_KEY, false)) {
+            val startedAt = prefs.getLong(TEST_MODE_STARTED_AT_PREF_KEY, 0L)
+            if (TestSessionPolicy.sessionExpired(
+                    startedAt,
+                    System.currentTimeMillis(),
+                    TestSessionPolicy.TEST_MODE_SESSION_MINUTES
+                )
+            ) {
+                prefs.edit().putBoolean(TEST_MODE_PREF_KEY, false)
+                    .remove(TEST_MODE_STARTED_AT_PREF_KEY).apply()
+            } else {
+                testCycleStartMillis = startedAt
+                scope.launch { applyTestMode(true, startedAt) }
+            }
         }
         // Si hay una ubicación de prueba fijada, aplicarla al arrancar.
         scope.launch { refreshTestLocationState() }
         startTicker()
+    }
+
+    /**
+     * El usuario cerró el widget con la X (Alan, 2026-12-05: «se apaga
+     * al cerrar el widget»): la simulación se apaga con él. Se apaga el
+     * interruptor de modo prueba en preferencias (el toggle de Ajustes
+     * lo lee y queda en OFF; se borra también la marca de inicio de
+     * sesión) y se quita la ubicación de prueba fijada, para que ninguna
+     * de las dos vuelva a simular sola hasta que Alan la vuelva a
+     * encender a mano (interruptor de Ajustes o «Elegir ubicación de
+     * prueba»). Solo este cierre explícito apaga la simulación: el
+     * ocultado automático (alejarse, abrir la app) y la detención del
+     * servicio (toggle de Alertas, onDestroy) NO la tocan — ver
+     * [SimulationClosePolicy]. El aviso solo sale si había simulación
+     * activa; cerrar el widget normal no dice nada.
+     */
+    private fun closeWidgetByUser() {
+        val cleared = SimulationClosePolicy.clearedOn(
+            SimulationClosePolicy.CloseReason.USER_CLOSE
+        )
+        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        var hadSimulation = false
+        if (cleared.testMode && prefs.getBoolean(TEST_MODE_PREF_KEY, false)) {
+            prefs.edit().putBoolean(TEST_MODE_PREF_KEY, false)
+                .remove(TEST_MODE_STARTED_AT_PREF_KEY).apply()
+            hadSimulation = true
+        }
+        if (cleared.testLocation && TestLocationPrefs.isActive(this)) {
+            TestLocationPrefs.clear(this)
+            hadSimulation = true
+        }
+        if (hadSimulation) {
+            showServiceToast(R.string.test_mode_closed_off)
+        }
+        stopWidget()
+        stopSelf()
     }
 
     private fun stopWidget() {
@@ -650,7 +702,7 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                     onSyncVerde = { onSyncVerdePressed() },
                     onAquiHaySemaforo = { onAquiHaySemaforoPressed() },
                     onDrag = { dragAmount -> moveWidget(dragAmount.x, dragAmount.y) },
-                    onClose = { stopWidget(); stopSelf() }
+                    onClose = { closeWidgetByUser() }
                 )
             }
         }
@@ -845,9 +897,24 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             isAdmin(),
             com.alan.semaforosmx.data.PlusPrefs.isFakeGpsEnabled(this, isAdmin())
         )
-        val point = TestLocationPrefs.activeUsablePoint(this, canUse)
+        var point = TestLocationPrefs.activeUsablePoint(this, canUse)
+        var setAtMillis = TestLocationPrefs.setAtMillis(this)
+        // v1.1.30: la ubicación de prueba se apaga sola a los 30 minutos.
+        // Sin marca de inicio (fijada antes de v1.1.30) se trata como
+        // vencida: se quita en vez de seguir simulando días después.
+        if (point != null && TestSessionPolicy.sessionExpired(
+                setAtMillis,
+                System.currentTimeMillis(),
+                TestSessionPolicy.TEST_LOCATION_SESSION_MINUTES
+            )
+        ) {
+            TestLocationPrefs.clear(this)
+            point = null
+            setAtMillis = 0L
+        }
         val wasActive = testLocationActive
         testLocationPoint = point
+        testLocationSetAtMillis = setAtMillis
         testLocationActive = point != null
         if (testLocationActive) {
             // Alimentar el punto de prueba de inmediato (el ticker lo
@@ -878,12 +945,17 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
         return lastLocation
     }
 
-    private suspend fun applyTestMode(enabled: Boolean) {
+    private suspend fun applyTestMode(
+        enabled: Boolean,
+        startedAtMillis: Long = System.currentTimeMillis()
+    ) {
         if (enabled == isTestMode) return
-        if (enabled) enableTestMode() else disableTestMode()
+        if (enabled) enableTestMode(startedAtMillis) else disableTestMode()
     }
 
-    private suspend fun enableTestMode() {
+    private suspend fun enableTestMode(
+        startedAtMillis: Long = System.currentTimeMillis()
+    ) {
         val simulated = withContext(Dispatchers.IO) {
             val repo = RepositoryProvider.repository
             val real = lastLocation
@@ -917,7 +989,11 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
             showServiceToast(R.string.test_mode_no_light)
             return
         }
-        testCycleStartMillis = System.currentTimeMillis()
+        testCycleStartMillis = startedAtMillis
+        // Guardar el inicio de la sesión (v1.1.30): el ticker la apaga
+        // sola a los 10 minutos y el arranque no la revive vencida.
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putLong(TEST_MODE_STARTED_AT_PREF_KEY, startedAtMillis).apply()
         previousTestLedState = null
         testSimulatedLocation = simulated
         isTestMode = true
@@ -927,6 +1003,11 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
     private suspend fun disableTestMode() {
         isTestMode = false
         testSimulatedLocation = null
+        testCycleStartMillis = 0L
+        // Borrar la marca de inicio: la próxima vez que se encienda, la
+        // sesión de 10 minutos empieza de cero.
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(TEST_MODE_STARTED_AT_PREF_KEY).apply()
         previousTestLedState = null
         ledState = LedState.UNKNOWN
         showCountdown = false
@@ -1053,6 +1134,30 @@ class FloatingWidgetService : Service(), SavedStateRegistryOwner {
                 // pantalla para siempre — bug Alan 2026-11-29).
                 try {
                     refreshCountdown()
+                    // v1.1.30: las sesiones de prueba se apagan solas
+                    // (modo prueba 10 min, ubicación de prueba 30 min).
+                    // Apagar el interruptor en preferencias: el listener
+                    // aplica el apagado y la app vuelve al GPS real.
+                    if (isTestMode && TestSessionPolicy.sessionExpired(
+                            testCycleStartMillis,
+                            System.currentTimeMillis(),
+                            TestSessionPolicy.TEST_MODE_SESSION_MINUTES
+                        )
+                    ) {
+                        getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                            .edit().putBoolean(TEST_MODE_PREF_KEY, false).apply()
+                        showServiceToast(R.string.test_mode_auto_off)
+                    }
+                    if (testLocationActive && TestSessionPolicy.sessionExpired(
+                            testLocationSetAtMillis,
+                            System.currentTimeMillis(),
+                            TestSessionPolicy.TEST_LOCATION_SESSION_MINUTES
+                        )
+                    ) {
+                        // refreshTestLocationState detecta el vencimiento,
+                        // quita el punto y vuelve al GPS real.
+                        scope.launch { refreshTestLocationState() }
+                    }
                     // En modo prueba, re-alimentar la ubicación simulada cada
                     // segundo: si el usuario abrió la app (el overlay se
                     // oculta) y la cierra, el widget vuelve a aparecer sin

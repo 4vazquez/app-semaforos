@@ -6,8 +6,87 @@ import com.alan.semaforosmx.data.model.TrafficLight
 /** Clave de preferencia: modo prueba encendido o apagado. */
 const val TEST_MODE_PREF_KEY = "test_mode"
 
+/** Clave de preferencia: instante (ms) en que se encendió el modo prueba. */
+const val TEST_MODE_STARTED_AT_PREF_KEY = "test_mode_started_at"
+
+/**
+ * Sesión de prueba: el modo prueba y la ubicación de prueba se apagan
+ * solos (Alan, 2026-12-05: «no debe simular por si solo, solamente
+ * cuando yo lo indique»). Antes el interruptor quedaba encendido en
+ * preferencias y el servicio lo reactivaba en cada arranque, así que una
+ * prueba olvidada seguía simulando días después y sacaba el LED sin
+ * estar cerca de ningún semáforo (reporte de Alan 2026-12-05, v1.1.29).
+ *
+ * Reglas (v1.1.30):
+ * - El modo prueba (ciclo sintético de 30 s) dura 10 minutos desde que
+ *   se enciende; la ubicación de prueba (punto fijado en el mapa) dura
+ *   30 minutos desde que se fija. Alcanzado el plazo, se apagan solos y
+ *   la app vuelve al GPS real.
+ * - Una sesión sin marca de inicio (encendida antes de v1.1.30) se trata
+ *   como vencida: al arrancar el servicio se apaga en vez de reactivarse.
+ */
+object TestSessionPolicy {
+
+    /** Duración de una sesión de modo prueba, en minutos. */
+    const val TEST_MODE_SESSION_MINUTES = 10L
+
+    /** Duración de una ubicación de prueba fijada, en minutos. */
+    const val TEST_LOCATION_SESSION_MINUTES = 30L
+
+    /**
+     * ¿Ya venció la sesión que empezó en [startedAtMillis]?
+     * Sin marca de inicio (<= 0) la sesión se considera vencida: es de
+     * antes de v1.1.30 y no se sabe cuándo empezó. Un inicio en el futuro
+     * (reloj ajustado) no se considera vencido.
+     */
+    fun sessionExpired(
+        startedAtMillis: Long,
+        nowMillis: Long,
+        sessionMinutes: Long
+    ): Boolean {
+        if (startedAtMillis <= 0L) return true
+        if (nowMillis < startedAtMillis) return false
+        return nowMillis - startedAtMillis >= sessionMinutes * 60_000L
+    }
+}
+
 /** Clave de preferencia: opciones de desarrollador desbloqueadas (7 toques). */
 const val DEV_UNLOCK_PREF_KEY = "dev_unlock"
+
+/**
+ * Apagado de la simulación al cerrar el widget (Alan, 2026-12-05:
+ * «se apaga al cerrar el widget»). Solo el cierre EXPLÍCITO con la X
+ * del widget apaga la simulación: el ocultado automático (alejarse del
+ * semáforo, abrir la app) no la toca, y tampoco se toca al detenerse el
+ * servicio (toggle de Alertas, onDestroy) — el flujo de pick-mode
+ * (elegir un semáforo → cerrar la app → aparece el widget en ese punto)
+ * depende de que la ubicación de prueba sobreviva al cierre de la app.
+ * Lógica pura (sin Android), unit-testeable; el servicio
+ * ([FloatingWidgetService]) aplica el resultado en preferencias.
+ */
+object SimulationClosePolicy {
+
+    /** Cómo se cerró (o se ocultó) el widget. */
+    enum class CloseReason {
+        /** El usuario presionó la X del widget. */
+        USER_CLOSE,
+
+        /** El widget se ocultó solo (alejarse del semáforo, abrir la app). */
+        AUTO_HIDE,
+
+        /** El servicio se detuvo (toggle de Alertas, sistema, onDestroy). */
+        SERVICE_STOP
+    }
+
+    /** Qué simulación se apaga para un motivo de cierre dado. */
+    data class Cleared(val testMode: Boolean, val testLocation: Boolean)
+
+    fun clearedOn(reason: CloseReason): Cleared = when (reason) {
+        CloseReason.USER_CLOSE -> Cleared(testMode = true, testLocation = true)
+        CloseReason.AUTO_HIDE -> Cleared(testMode = false, testLocation = false)
+        CloseReason.SERVICE_STOP -> Cleared(testMode = false, testLocation = false)
+    }
+}
 
 /**
  * Estado del LED en un instante del ciclo de prueba.

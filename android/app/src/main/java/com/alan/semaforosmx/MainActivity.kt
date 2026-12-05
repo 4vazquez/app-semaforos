@@ -3,6 +3,7 @@ package com.alan.semaforosmx
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.location.Location
 import android.net.Uri
@@ -40,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -98,6 +100,7 @@ import com.alan.semaforosmx.update.UpdateUiState
 import com.alan.semaforosmx.widget.DEV_UNLOCK_PREF_KEY
 import com.alan.semaforosmx.widget.FloatingWidgetService
 import com.alan.semaforosmx.widget.TEST_MODE_PREF_KEY
+import com.alan.semaforosmx.widget.TEST_MODE_STARTED_AT_PREF_KEY
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -318,6 +321,24 @@ class MainActivity : ComponentActivity() {
                 context.getSharedPreferences("semaforos_mx_prefs", Context.MODE_PRIVATE)
                     .getBoolean(TEST_MODE_PREF_KEY, false)
             )
+        }
+        // v1.1.30: el interruptor de modo prueba también se apaga solo
+        // (al cerrar el widget con la X o al vencer la sesión de 10
+        // min): el servicio cambia la preferencia desde segundo plano,
+        // así que el toggle debe reflejarlo en cuanto cambie, sin
+        // esperar a reentrar a Ajustes (el remember de arriba solo lee
+        // al componer y se quedaría en ON aunque ya estuviera apagado).
+        DisposableEffect(context) {
+            val prefs = context.getSharedPreferences(
+                "semaforos_mx_prefs", Context.MODE_PRIVATE
+            )
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+                if (key == TEST_MODE_PREF_KEY) {
+                    testModeEnabled = p.getBoolean(TEST_MODE_PREF_KEY, false)
+                }
+            }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
         }
         // Sesión de Google/Supabase (v1.1): sin login, el mapa y la alerta
         // funcionan igual; aportar exige login cuando hay Supabase.
@@ -651,9 +672,21 @@ class MainActivity : ComponentActivity() {
                     testModeEnabled = testModeEnabled,
                     onTestModeChange = { enabled ->
                         testModeEnabled = enabled
-                        context.getSharedPreferences(
+                        // v1.1.30: la sesión de prueba se apaga sola a los
+                        // 10 minutos; guardar cuándo empezó (o borrar la
+                        // marca al apagarlo a mano).
+                        val editor = context.getSharedPreferences(
                             "semaforos_mx_prefs", Context.MODE_PRIVATE
-                        ).edit().putBoolean(TEST_MODE_PREF_KEY, enabled).apply()
+                        ).edit().putBoolean(TEST_MODE_PREF_KEY, enabled)
+                        if (enabled) {
+                            editor.putLong(
+                                TEST_MODE_STARTED_AT_PREF_KEY,
+                                System.currentTimeMillis()
+                            )
+                        } else {
+                            editor.remove(TEST_MODE_STARTED_AT_PREF_KEY)
+                        }
+                        editor.apply()
                     },
                     modifier = Modifier.padding(padding)
                 )

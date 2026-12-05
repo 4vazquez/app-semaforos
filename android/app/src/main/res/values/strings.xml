@@ -165,10 +165,12 @@
     <string name="vehicle_suv">SUV</string>
     <string name="vehicle_trailer">Tráiler</string>
     <string name="test_mode_title">Modo prueba</string>
-    <string name="test_mode_body">Simula que estás junto a un semáforo para probar el widget sin manejar: el LED cicla cada 30 s entre espera, alerta y verde, con cuenta regresiva. Nada de lo que hagas en modo prueba se guarda como aporte real. Activa el widget en Alertas y cierra la app para verlo (mientras la app está abierta el widget no se muestra).</string>
+    <string name="test_mode_body">Simula que estás junto a un semáforo para probar el widget sin manejar: el LED cicla cada 30 s entre espera, alerta y verde, con cuenta regresiva. Nada de lo que hagas en modo prueba se guarda como aporte real. Se apaga solo a los 10 minutos y también al cerrar el widget con la X, para que no siga simulando sin que lo pidas. Activa el widget en Alertas y cierra la app para verlo (mientras la app está abierta el widget no se muestra).</string>
     <string name="test_mode_badge">PRUEBA</string>
     <string name="test_mode_no_save">En modo prueba no se guarda nada</string>
     <string name="test_mode_no_light">No hay semáforos verificados cerca para simular</string>
+    <string name="test_mode_auto_off">Modo prueba apagado solo (10 min): ya no simula</string>
+    <string name="test_mode_closed_off">Simulación apagada al cerrar el widget</string>
     <!-- Ubicación de prueba (fake GPS desde el mapa, pedido de Alan 2026-12-03) -->
     <string name="test_location_choose_title">¿Qué quieres hacer aquí?</string>
     <string name="test_location_add_light">Agregar semáforo aquí</string>

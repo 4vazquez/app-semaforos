@@ -25,6 +25,9 @@ object TestLocationPrefs {
     private const val KEY_ACTIVE = "test_location_active"
     private const val KEY_LAT = "test_location_lat"
     private const val KEY_LON = "test_location_lon"
+    /** Instante (ms) en que se fijó la ubicación de prueba (v1.1.30: la
+     *  sesión se apaga sola a los 30 minutos; sin marca, sesión vencida). */
+    private const val KEY_SET_AT = "test_location_set_at"
 
     /** ¿Hay una ubicación de prueba fijada? */
     fun isActive(context: Context): Boolean =
@@ -44,6 +47,7 @@ object TestLocationPrefs {
             .putBoolean(KEY_ACTIVE, true)
             .putFloat(KEY_LAT, latitude.toFloat())
             .putFloat(KEY_LON, longitude.toFloat())
+            .putLong(KEY_SET_AT, System.currentTimeMillis())
             .apply()
     }
 
@@ -53,8 +57,13 @@ object TestLocationPrefs {
             .putBoolean(KEY_ACTIVE, false)
             .remove(KEY_LAT)
             .remove(KEY_LON)
+            .remove(KEY_SET_AT)
             .apply()
     }
+
+    /** Instante (ms) en que se fijó la ubicación de prueba, o 0 si no hay. */
+    fun setAtMillis(context: Context): Long =
+        prefs(context).getLong(KEY_SET_AT, 0L)
 
     /**
      * Punto de prueba activo y utilizable, o null. [canUse] es el permiso
