@@ -29,7 +29,6 @@ java -cp "$CP" org.junit.runner.JUnitCore \
   com.alan.semaforosmx.widget.PendingNewLightTrackerTest \
   com.alan.semaforosmx.ui.map.MapLocationPickerTest \
   com.alan.semaforosmx.widget.TestModeTest \
-  com.alan.semaforosmx.widget.TestSessionPolicyTest \
   com.alan.semaforosmx.widget.SimulationClosePolicyTest \
   com.alan.semaforosmx.data.auth.AuthModelsTest \
   com.alan.semaforosmx.widget.LedBorderTest \

@@ -100,7 +100,6 @@ import com.alan.semaforosmx.update.UpdateUiState
 import com.alan.semaforosmx.widget.DEV_UNLOCK_PREF_KEY
 import com.alan.semaforosmx.widget.FloatingWidgetService
 import com.alan.semaforosmx.widget.TEST_MODE_PREF_KEY
-import com.alan.semaforosmx.widget.TEST_MODE_STARTED_AT_PREF_KEY
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -672,21 +671,9 @@ class MainActivity : ComponentActivity() {
                     testModeEnabled = testModeEnabled,
                     onTestModeChange = { enabled ->
                         testModeEnabled = enabled
-                        // v1.1.30: la sesión de prueba se apaga sola a los
-                        // 10 minutos; guardar cuándo empezó (o borrar la
-                        // marca al apagarlo a mano).
-                        val editor = context.getSharedPreferences(
+                        context.getSharedPreferences(
                             "semaforos_mx_prefs", Context.MODE_PRIVATE
-                        ).edit().putBoolean(TEST_MODE_PREF_KEY, enabled)
-                        if (enabled) {
-                            editor.putLong(
-                                TEST_MODE_STARTED_AT_PREF_KEY,
-                                System.currentTimeMillis()
-                            )
-                        } else {
-                            editor.remove(TEST_MODE_STARTED_AT_PREF_KEY)
-                        }
-                        editor.apply()
+                        ).edit().putBoolean(TEST_MODE_PREF_KEY, enabled).apply()
                     },
                     modifier = Modifier.padding(padding)
                 )
